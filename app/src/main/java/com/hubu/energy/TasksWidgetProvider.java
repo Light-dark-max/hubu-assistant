@@ -39,7 +39,7 @@ public class TasksWidgetProvider extends AppWidgetProvider {
                 row.setTextViewText(R.id.task_widget_kind,label);row.setTextColor(R.id.task_widget_kind,"exam".equals(kind)?0xffb15b13:"notice".equals(kind)?0xff9864c1:0xff008b89);
                 row.setTextViewText(R.id.task_widget_title,t.optString("title"));
                 row.setTextViewText(R.id.task_widget_detail,t.optString("course")+" · "+(t.optBoolean("stale")?"未更新":t.optString("status","待处理")));
-                row.setTextViewText(R.id.task_widget_time,"notice".equals(kind)?"未读":remaining(t.optString("deadline"),"exam".equals(kind)));
+                row.setTextViewText(R.id.task_widget_time,"notice".equals(kind)?"未读":remaining(deadline(t),"exam".equals(kind)));
                 v.addView(R.id.tasks_widget_rows,row);
             }
             long time=cache.optLong("time");SimpleDateFormat format=new SimpleDateFormat("MM-dd HH:mm",Locale.CHINA);
@@ -47,9 +47,10 @@ public class TasksWidgetProvider extends AppWidgetProvider {
             v.setOnClickPendingIntent(R.id.tasks_widget_root,open);manager.updateAppWidget(id,v);
         }
     }
-    private static long order(JSONObject t){long v=XxtStore.millis(t.optString("deadline"));return v==0?Long.MAX_VALUE:v;}
-    static String remaining(String value,boolean exam) {
-        long time=XxtStore.millis(value),delta=time-System.currentTimeMillis();if(time==0)return "时间未知";
+    private static long deadline(JSONObject t){return t.has("deadlineMillis")?t.optLong("deadlineMillis"):XxtStore.millis(t.optString("deadline"));}
+    private static long order(JSONObject t){long v=deadline(t);return v==0?Long.MAX_VALUE:v;}
+    static String remaining(long time,boolean exam) {
+        long delta=time-System.currentTimeMillis();if(time==0)return "时间未知";
         String label=delta<3600000?"不足1小时":delta<86400000?(long)Math.ceil(delta/3600000d)+"小时":(long)Math.ceil(delta/86400000d)+"天";
         return label+(exam?"开考":"截止");
     }

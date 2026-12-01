@@ -5,8 +5,40 @@
   function currentWeek(start,date){var first=parseDate(start);if(!first||first.getDay()!==1)return 0;var days=dayNumber(date||new Date())-dayNumber(first);return days<0?-1:Math.floor(days/7)+1;}
   function inWeek(rule,week){if(week<1)return false;if(/单/.test(rule)&&week%2===0||/双/.test(rule)&&week%2===1)return false;var re=/(\d+)(?:\s*[-－—~至]\s*(\d+))?/g,m;while((m=re.exec(rule||''))){if(week>=+m[1]&&week<=+(m[2]||m[1]))return true;}return false;}
   function sections(c){return (String(c.sections||'').match(/\d+/g)||[]).map(Number);}
-  function today(courses,start,date){date=date||new Date();var w=currentWeek(start,date),day=date.getDay()||7;return (courses||[]).filter(function(c){return c.weekday===day&&inWeek(c.weeks,w)}).sort(function(a,b){return sections(a)[0]-sections(b)[0]});}
-  function time(c,slots,end){var ns=sections(c),target=ns[end?ns.length-1:0];for(var i=0;i<(slots||[]).length;i++){var s=slots[i],list=s.sections||[];if(list[end?list.length-1:0]===target&&s[end?'end':'start'])return s[end?'end':'start'];}return '第'+target+'节';}
+  function today(courses,start,date){date=date||new Date();var w=currentWeek(start,date),day=date.getDay()||7;return (courses||[]).filter(function(c){return c&&+c.weekday===day&&inWeek(c.weeks,w)}).sort(function(a,b){return (sections(a)[0]||0)-(sections(b)[0]||0)});}
+  function minute(value){return /^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/.test(value)?+value.slice(0,2)*60 + +value.slice(3):-1;}
+  function time(c,slots,end){
+    var ns=sections(c),target=ns[end?ns.length-1:0];
+    for(var i=0;target>0&&i<(slots||[]).length;i++){
+      var s=slots[i];if(!s)continue;
+      var list=s.sections||[],value=s[end?'end':'start'];
+      if(+list[end?list.length-1:0]===target&&minute(value)>=0)return value;
+    }
+    return target?'第'+target+'节':'时间未提供';
+  }
+  function atMinute(date,value){var d=new Date(date);d.setHours(Math.floor(value/60),value%60,0,0);return d.getTime();}
+  function displayDay(timetable,start,slots,now){
+    var next=new Date(now);next.setDate(next.getDate()+1);
+    var week=currentWeek(start,now),nextWeek=currentWeek(start,next),courses=today(timetable,start,now);
+    var tomorrow=false,incomplete=false,nextChange=atMinute(next,0);
+    if((timetable||[]).length&&week!==0){
+      if(week<0)tomorrow=nextWeek===1;
+      else if(!courses.length)tomorrow=true;
+      else {
+        var lastEnd=-Infinity;
+        courses.forEach(function(c){
+          var end=minute(time(c,slots,true)),begin=minute(time(c,slots,false));
+          if(end<0||begin>=end)incomplete=true;
+          else lastEnd=Math.max(lastEnd,atMinute(now,end));
+        });
+        if(!incomplete){
+          tomorrow=now.getTime()>=lastEnd;
+          if(!tomorrow)nextChange=Math.min(nextChange,lastEnd);
+        }
+      }
+    }
+    return {date:tomorrow?next:now,week:tomorrow?nextWeek:week,courses:tomorrow?today(timetable,start,next):courses,tomorrow:tomorrow,incomplete:incomplete,nextChange:nextChange};
+  }
   function weeks(rule){var normalized=String(rule||'').replace(/\s/g,'').replace(/[，、]/g,',').replace(/[－—~至]/g,'-').replace(/\((单|双)周\)/g,'$1周').replace(/（(单|双)周）/g,'$1周');if(!/^\d+(?:-\d+)?(?:,\d+(?:-\d+)?)*(?:单周|双周)?$/.test(normalized))throw new Error('周次格式不正确，例如 1-16 或 1-8,10-16');var parity=/单周$/.test(normalized)?1:/双周$/.test(normalized)?0:null,parts=normalized.replace(/(?:单|双)周$/,'').split(','),out=[];parts.forEach(function(part){var ends=part.split('-').map(Number),first=ends[0],last=ends.length===2?ends[1]:first;if(first<1||last>30||first>last)throw new Error('周次必须在 1–30 之间，起始周不能大于结束周');for(var n=first;n<=last;n++)if((parity===null||n%2===parity)&&out.indexOf(n)<0)out.push(n);});out.sort(function(a,b){return a-b});if(!out.length)throw new Error('所选周次没有上课周');return out;}
   function canonicalWeeks(list){var result=[],start,last;list.forEach(function(n){if(start==null){start=last=n;}else if(n===last+1){last=n;}else{result.push(start===last?String(start):start+'-'+last);start=last=n;}});if(start!=null)result.push(start===last?String(start):start+'-'+last);return result.join(',');}
   function weekPattern(rule){var list=weeks(rule),plain=String(rule).replace(/\s/g,''),suffix=plain.match(/[（(]?([单双])周[）)]?$/);if(suffix)return {weeks:plain.slice(0,suffix.index),pattern:suffix[1]==='单'?'odd':'even'};if(list.length>1&&list.every(function(n,i){return i===0||n===list[i-1]+2}))return {weeks:list[0]+'-'+list[list.length-1],pattern:list[0]%2?'odd':'even'};return {weeks:rule,pattern:'all'};}
@@ -16,6 +48,6 @@
   var defaultColors=['#bd76b2','#4cabc7','#cd9b3f','#b7a346','#d28d73','#ab75c3'];
   function courseColor(c){if(/^#[0-9a-f]{6}$/i.test(c.color||''))return c.color.toLowerCase();var hash=0,name=c.name||'';for(var i=0;i<name.length;i++)hash=(hash*31+name.charCodeAt(i))|0;return defaultColors[(hash>>>0)%defaultColors.length];}
   function colorStyle(color){var rgb=[1,3,5].map(function(i){return parseInt(color.slice(i,i+2),16)}),background='#'+rgb.map(function(n){return Math.round(n*.16+255*.84).toString(16).padStart(2,'0')}).join(''),foreground='#'+rgb.map(function(n){return Math.round(n*.44).toString(16).padStart(2,'0')}).join('');return {background:background,foreground:foreground};}
-  var api={parseDate:parseDate,currentWeek:currentWeek,inWeek:inWeek,sections:sections,today:today,time:time,weeks:weeks,canonicalWeeks:canonicalWeeks,weekPattern:weekPattern,applyWeekPattern:applyWeekPattern,cleanCourse:cleanCourse,editCourses:editCourses,courseColor:courseColor,colorStyle:colorStyle};
+  var api={parseDate:parseDate,currentWeek:currentWeek,inWeek:inWeek,sections:sections,today:today,time:time,displayDay:displayDay,weeks:weeks,canonicalWeeks:canonicalWeeks,weekPattern:weekPattern,applyWeekPattern:applyWeekPattern,cleanCourse:cleanCourse,editCourses:editCourses,courseColor:courseColor,colorStyle:colorStyle};
   if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.Schedule=api;
 })(typeof window!=='undefined'?window:this);

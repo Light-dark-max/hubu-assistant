@@ -10,11 +10,15 @@ final class XxtStore {
     XxtStore(SharedPreferences p){prefs=p;}
     String account(){return prefs.getString("xxt_account","");}
     boolean connected(){return prefs.getBoolean("xxt_connected",false);}
+    boolean loginRequired(){return prefs.getBoolean("xxt_needs_login",false);}
+    void markLoginRequired(){if(connected())prefs.edit().putBoolean("xxt_needs_login",true).apply();}
+    boolean backgroundAllowed(){return prefs.getBoolean("xxt_background",false)&&connected()&&!loginRequired()&&!prefs.getBoolean("demo",false);}
     JSONObject cache(){try{return new JSONObject(prefs.getString("xxt_cache_"+account(),"{}"));}catch(Exception e){return new JSONObject();}}
     void select(String account) {
-        prefs.edit().putString("xxt_account",account).putBoolean("xxt_connected",true).putBoolean("demo",false).apply();
+        prefs.edit().putString("xxt_account",account).putBoolean("xxt_connected",true).remove("xxt_needs_login").putBoolean("demo",false).apply();
     }
-    void save(JSONObject cache){prefs.edit().putString("xxt_cache_"+account(),cache.toString()).apply();}
+    long cacheVersion(){return prefs.getLong("xxt_cache_version",0);}
+    void save(JSONObject cache){prefs.edit().putString("xxt_cache_"+account(),cache.toString()).putLong("xxt_cache_version",cacheVersion()+1).apply();}
     JSONObject rules(){try{return new JSONObject(prefs.getString("xxt_rules_"+account(),"{}"));}catch(Exception e){return new JSONObject();}}
     JSONArray visible(long now){return XxtVisibility.tasks(cache(),rules(),now,false);}
     void visibility(JSONObject action) throws Exception {
@@ -34,10 +38,11 @@ final class XxtStore {
     }
     void clear(boolean logout) {
         SharedPreferences.Editor e=prefs.edit();
+        e.putLong("xxt_cache_version",cacheVersion()+1);
         e.putLong("xxt_storage_epoch",prefs.getLong("xxt_storage_epoch",0)+1);
         for(String key:prefs.getAll().keySet())if(key.startsWith("xxt_cache_"))e.remove(key);
         // Display preferences survive cache refresh and logout, scoped to each account.
-        if(logout)e.remove("xxt_account").putBoolean("xxt_connected",false);
+        if(logout)e.remove("xxt_account").remove("xxt_needs_login").putBoolean("xxt_connected",false);
         e.apply();
     }
     static JSONArray pending(JSONObject cache,long now) {
@@ -49,6 +54,10 @@ final class XxtStore {
             for(int i=0;i<items.length();i++)try {
                 JSONObject t=new JSONObject(items.getJSONObject(i).toString());
                 long end=millis(t.optString("deadline"));
+                if("homework".equals(t.optString("kind"))){
+                    end=homeworkDeadline(end,t.optLong("deadlineReadAt",part.optLong("time",now)));
+                    t.put("deadlineMillis",end);
+                }
                 if(XxtParser.done(t.optString("status")) || (end>0&&end<=now))continue;
                 if(!seen.add(t.optString("kind")+":"+t.optString("id")))continue;
                 JSONObject courseState=parts.optJSONObject("courses");
@@ -67,6 +76,14 @@ final class XxtStore {
             return parsed!=null&&pos.getIndex()==value.length()?parsed.getTime():0;
         }catch(Exception e){return 0;}
     }
+    // Match the legacy WebView year correction, anchored to the time this snapshot was read.
+    static long homeworkDeadline(long deadline,long received) {
+        long delta=deadline-received,day=86_400_000L;
+        if(delta<=300*day||delta>=430*day)return deadline;
+        Calendar c=Calendar.getInstance(XxtParser.ZONE);c.setTimeInMillis(deadline);c.add(Calendar.YEAR,-1);
+        long corrected=c.getTimeInMillis(),distance=corrected-received;
+        return distance>0&&distance<120*day?corrected:deadline;
+    }
     JSONObject state(String status,String message) {
         JSONObject out=new JSONObject(),cache=cache();
         try {
@@ -74,7 +91,7 @@ final class XxtStore {
             out.put("tasks",XxtVisibility.tasks(cache,rules,now,false)).put("tasksSuppressed",XxtVisibility.tasks(cache,rules,now,true));
             out.put("tasksCourses",XxtVisibility.courseState(cache,rules,now)).put("tasksCourseScanComplete",cache.optBoolean("courseScanComplete"));
             out.put("tasksCurrentTerm",XxtVisibility.termLabel(now)).put("tasksHideOldNotices",rules.optBoolean("hideOldNotices",true));
-            out.put("tasksAccountId",account()).put("tasksLoggedIn",connected()&&!"login".equals(status));
+            out.put("tasksAccountId",account()).put("tasksConnected",connected()).put("tasksLoggedIn",connected()&&!loginRequired()&&!"login".equals(status));
             out.put("tasksLastSync",cache.optLong("time")).put("tasksSyncStatus",status).put("tasksSyncMessage",message);
             out.put("tasksBaselineReady",cache.optBoolean("baselineReady")).put("tasksCacheRevision",cache.optLong("revision"));
             out.put("tasksStorageEpoch",prefs.getLong("xxt_storage_epoch",0));

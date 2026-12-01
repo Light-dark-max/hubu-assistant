@@ -10,14 +10,14 @@
     var fresh=!previous,record={initialized:true,known:[],fired:{},newPending:[]},alerts=[],quietDate=new Date(now),quiet=quietDate.getHours()>=23||quietDate.getHours()<7;
     previous=previous||{known:[],fired:{}};
     (tasks||[]).forEach(function(t){
-      var key=JSON.stringify([t.kind,t.id||[t.course,t.title],t.deadline||'']),parsed=date(t.deadline,now),remaining=(parsed?parsed.getTime():NaN)-now;
+      var key=JSON.stringify([t.kind,t.id||[t.course,t.title],t.deadline||'']),parsed=t.deadlineMillis>0?new Date(t.deadlineMillis):date(t.deadline,now),remaining=(parsed?parsed.getTime():NaN)-now;
       if(t.status==='已完成'||(t.deadline&&remaining<=0))return;
       record.known.push(key);record.fired[key]=(previous.fired[key]||[]).slice();
       var timed=(t.kind==='homework'||t.kind==='exam')&&Number.isFinite(remaining)&&remaining>0;
       var thresholds=timed?hours(t.kind==='exam'?settings.exam:settings.homework):[],crossed=thresholds.filter(function(h){return remaining<=h*3600000&&record.fired[key].indexOf(h)<0});
       var urgent=timed&&remaining<3600000,unseen=previous.known.indexOf(key)<0||(previous.newPending||[]).indexOf(key)>=0;
       if(fresh){record.fired[key]=thresholds.filter(function(h){return remaining<=h*3600000});return;}
-      if(!settings.enabled){record.fired[key]=Array.from(new Set(record.fired[key].concat(crossed)));return;}
+      if(!settings.enabled||t.kind==='homework'&&settings.systemHomework){record.fired[key]=Array.from(new Set(record.fired[key].concat(crossed)));return;}
       if(quiet&&!urgent){if(unseen)record.newPending.push(key);return;}
       if(crossed.length||unseen){alerts.push(t);record.fired[key]=Array.from(new Set(record.fired[key].concat(crossed)));}
     });

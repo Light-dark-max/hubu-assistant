@@ -8,7 +8,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.*;
 
-/** Single serial read-only queue; no service, alarms or background networking. */
+/** One serial read-only queue for foreground refreshes and optional homework checks. */
 final class XxtClient {
     static final String BASE="https://i.chaoxing.com/base";
     static final Set<String> HOSTS=Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
@@ -22,6 +22,8 @@ final class XxtClient {
     private volatile HttpURLConnection active;
     private volatile int generation;
     private volatile boolean running;
+    private boolean background;
+    private Runnable finished;
     volatile String status="idle",message="";
     private long lastRequest;
     XxtClient(XxtStore s,Listener l){this(s,l,url->(HttpURLConnection)new URL(url).openConnection(),new Cookies(){
@@ -35,11 +37,25 @@ final class XxtClient {
     synchronized void cancel() {
         generation++;running=false;HttpURLConnection c=active;if(c!=null)c.disconnect();
         if("refreshing".equals(status)){status="idle";message="同步已暂停，已更新的部分和旧记录均已保留";}listener.changed();
+        complete();
     }
+    synchronized void cancelForeground() {if(running&&!background)cancel();}
+    synchronized void cancelBackground() {if(running&&background)cancel();}
+    synchronized void cancelBackground(int token) {if(token==generation)cancelBackground();}
     synchronized void sync() {
-        if(running)return;running=true;int token=++generation;status="refreshing";message="正在检查学习通登录…";listener.changed();
-        queue.execute(()->run(token));
+        if(running&&background)cancel();
+        if(!running)begin(false,null);
     }
+    synchronized int syncBackground(Runnable complete) {
+        if(running||!store.backgroundAllowed())return -1;
+        return begin(true,complete);
+    }
+    private int begin(boolean onlyHomework,Runnable complete) {
+        background=onlyHomework;finished=complete;running=true;int token=++generation;
+        status="refreshing";message="正在检查学习通登录…";listener.changed();
+        queue.execute(()->run(token,onlyHomework));return token;
+    }
+    private void complete() {Runnable callback=finished;finished=null;if(callback!=null)callback.run();}
     void close(){cancel();queue.shutdownNow();}
     private final Map<String,JSONObject> signatures=new HashMap<>();
     private String signatureAccount="";
@@ -109,7 +125,7 @@ final class XxtClient {
         }
         throw new Exception("课程签名未更新");
     }
-    private void run(int token) {
+    private void run(int token,boolean onlyHomework) {
         int failed=0;JSONObject cache=null;
         try {
             String profile=request(token,BASE,null);
@@ -120,6 +136,7 @@ final class XxtClient {
             if(fid.isEmpty())throw new Exception("未识别当前账号学校标识，旧待办已保留");
             synchronized(this){
                 check(token);String account=hash(uid);
+                if(onlyHomework&&!account.equals(store.account()))throw new XxtParser.SessionException("学习通账号已变化，请在助手中重新登录");
                 if(!account.equals(signatureAccount)||cachedSessionVersion!=sessionVersion){signatures.clear();signatureAccount=account;cachedSessionVersion=sessionVersion;}
                 store.select(account);cache=store.cache();listener.changed();
             }
@@ -138,7 +155,8 @@ final class XxtClient {
                             JSONObject t=tasks.getJSONObject(n);if(XxtParser.done(t.optString("status"))){t.remove("url");continue;}
                             try {
                                 String link=t.getString("url");link=new URL(new URL("https://mooc1.chaoxing.com"),link).toString();
-                                t.put("deadline",XxtParser.deadline(request(token,link,null),System.currentTimeMillis()));
+                                String detail=request(token,link,null);long readAt=System.currentTimeMillis();
+                                t.put("deadline",XxtParser.deadline(detail,readAt)).put("deadlineReadAt",readAt);
                             }catch(XxtParser.SessionException|InterruptedException e){throw e;}catch(Exception e){detailFailed=true;restoreDeadline(cache,key,t);t.put("detail","截止详情未更新；请以学习通为准");}
                             t.remove("url");
                         }
@@ -150,6 +168,7 @@ final class XxtClient {
                 cache.put("courseScanComplete",true);
                 cache.put("coursesSkipped",skipped);part(token,cache,"courses",courses,"");
             }catch(XxtParser.SessionException|InterruptedException e){throw e;}catch(Exception e){failed++;part(token,cache,"courses",null,failure(e));}
+            if(!onlyHomework) {
             progress(token,"正在读取考试列表…");
             try{part(token,cache,"exams",XxtParser.exams(request(token,"https://mooc1-api.chaoxing.com/exam-ans/exam/test/examcode/examlist",null),System.currentTimeMillis()),"");}
             catch(XxtParser.SessionException|InterruptedException e){throw e;}catch(Exception e){failed++;part(token,cache,"exams",null,failure(e));}
@@ -166,19 +185,21 @@ final class XxtClient {
                 if(!finished)throw new Exception("通知超过本轮分页上限，旧通知已保留");
                 part(token,cache,"notices",notices,"");
             }catch(XxtParser.SessionException|InterruptedException e){throw e;}catch(Exception e){failed++;part(token,cache,"notices",null,failure(e));}
+            }
             synchronized(this){
-                check(token);if(failed==0)cache.put("baselineReady",true);
+                check(token);if(failed==0&&!onlyHomework)cache.put("baselineReady",true);
                 cache.put("revision",cache.optLong("revision")+1);store.save(cache);
                 status=failed==0?"success":"partial";message=failed==0?"同步完成，待办已离线保存":"同步完成；有 "+failed+" 部分未更新，已保留旧记录";
                 if(cache.optInt("coursesSkipped")>0)message+=" · 已跳过 "+cache.optInt("coursesSkipped")+" 门往期或手动排除课程";
             }
         }catch(InterruptedException ignored){return;}
-        catch(XxtParser.SessionException e){synchronized(this){if(token!=generation)return;status="login";message=e.getMessage();}}
+        catch(XxtParser.SessionException e){synchronized(this){if(token!=generation)return;store.markLoginRequired();status="login";message=e.getMessage();}}
         catch(Exception e){synchronized(this){if(token!=generation)return;status="error";message=failure(e);}}
-        finally{synchronized(this){if(token==generation){running=false;listener.changed();}}}
+        finally{synchronized(this){if(token==generation){running=false;listener.changed();complete();}}}
     }
     private static void restoreDeadline(JSONObject cache,String key,JSONObject task) throws Exception {
         JSONObject parts=cache.optJSONObject("parts"),part=parts==null?null:parts.optJSONObject(key);JSONArray old=part==null?null:part.optJSONArray("items");
-        if(old!=null)for(int i=0;i<old.length();i++){JSONObject t=old.getJSONObject(i);if(t.optString("id").equals(task.optString("id")))task.put("deadline",t.optString("deadline"));}
+        if(old!=null)for(int i=0;i<old.length();i++){JSONObject t=old.getJSONObject(i);if(t.optString("id").equals(task.optString("id")))
+            task.put("deadline",t.optString("deadline")).put("deadlineReadAt",t.optLong("deadlineReadAt",part.optLong("time")));}
     }
 }

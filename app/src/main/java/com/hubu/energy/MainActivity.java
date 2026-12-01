@@ -1,8 +1,10 @@
 package com.hubu.energy;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.appwidget.AppWidgetManager;
 import android.content.Intent;
+import android.content.ActivityNotFoundException;
 import android.content.ComponentName;
 import android.content.SharedPreferences;
 import android.content.ClipData;
@@ -16,6 +18,7 @@ import android.os.Looper;
 import android.os.SystemClock;
 import android.view.View;
 import android.view.WindowInsets;
+import android.view.WindowManager;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebResourceError;
@@ -44,6 +47,7 @@ public class MainActivity extends Activity {
     static final String ENERGY_URL = "https://zhhq.hubu.edu.cn/wap/#/energy-topup/1";
     private static final String AIR_URL = "https://zhhq.hubu.edu.cn/wap/#/energy-topup/2";
     private static final String WATER_URL = "https://zhhq.hubu.edu.cn/wap/#/water-topup";
+    private static final String WECHAT_PACKAGE = "com.tencent.mm";
     private static final String TIMETABLE_URL = "https://jwxt.hubu.edu.cn/jsxsd/xskb/xskb_list.do";
     private static final String GRADES_URL = "https://jwxt.hubu.edu.cn/jsxsd/kscj/cjcx_query";
     private static final String LIBRARY_URL = "https://web.traceint.com/web/index.html#/pages/index/index?r=1792762748&n=6adb637c11938";
@@ -62,6 +66,7 @@ public class MainActivity extends Activity {
     private JSONObject feeStates = new JSONObject();
     private boolean batch;
     private String destination = "home", readError = "";
+    private String destinationCourseDate;
     private int timetableRedirects;
     private String gradeTerm = "", gradeStatus = "idle", gradeMessage = "";
     private boolean gradeSubmitted, gradeTermsOnly;
@@ -74,14 +79,29 @@ public class MainActivity extends Activity {
     private final Runnable poll = this::pollSchool;
     private XxtStore xxtStore;
     private XxtClient xxtClient;
+    private XxtRuntime xxtRuntime;
+    private final Runnable xxtUpdated = this::onXxtUpdated;
     private XxtLogin xxtLogin;
+    private QzxyClient qzxy;
+    private boolean qzxyVisible;
+    private int dryerCodeRequest;
+    private AlertDialog dryerCodeDialog;
+    private boolean dashboardReady;
+    private static final int QZXY_SCAN_REQUEST = 604;
+    private static final int HOMEWORK_NOTIFICATION_REQUEST = 605;
     private boolean appStopped = true, destroyed;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         prefs = getSharedPreferences(EnergyWidgetProvider.PREFS, MODE_PRIVATE);
-        xxtStore = new XxtStore(prefs);
-        xxtClient = new XxtClient(xxtStore, () -> runOnUiThread(() -> { if (!destroyed) {render(); updateWidgets();} }));
+        xxtRuntime = XxtRuntime.get(this);
+        xxtStore = xxtRuntime.store;
+        xxtClient = xxtRuntime.client;
+        xxtRuntime.attach(xxtUpdated);
+        qzxy = new QzxyClient(this, value -> {
+            if (!destroyed && dashboard != null && LOCAL_URL.equals(dashboard.getUrl()))
+                dashboard.evaluateJavascript("window.QzxyPage&&window.QzxyPage.receive(" + value + ")", null);
+        });
         getWindow().setStatusBarColor(Color.rgb(242, 246, 246));
         getWindow().setNavigationBarColor(Color.rgb(242, 246, 246));
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | (Build.VERSION.SDK_INT >= 26 ? View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR : 0));
@@ -102,11 +122,15 @@ public class MainActivity extends Activity {
         dashboard.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) { return true; }
             @Override public boolean shouldOverrideUrlLoading(WebView view, String url) { return true; }
-            @Override public void onPageFinished(WebView view, String url) { render(); navigateDestination(); }
+            @Override public void onPageFinished(WebView view, String url) {
+                dashboardReady = LOCAL_URL.equals(url);
+                render(); navigateDestination();
+            }
         });
         shell.addView(dashboard, new FrameLayout.LayoutParams(-1, -1));
         dashboard.loadUrl(LOCAL_URL);
         destination = intentPage(getIntent());
+        destinationCourseDate = courseDate(getIntent(),destination);
         try (InputStream stream = getAssets().open("www/reader.js")) {
             java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
             byte[] buffer = new byte[4096]; int n;
@@ -605,6 +629,8 @@ public class MainActivity extends Activity {
             java.util.Iterator<String> taskKeys = tasks.keys();
             while (taskKeys.hasNext()) {String key=taskKeys.next();state.put(key,tasks.get(key));}
             state.put("tasksForeground",!paused&&!appStopped&&(xxtLogin==null||!xxtLogin.visible()));
+            state.put("homeworkReminder",xxtRuntime.reminder.settings());
+            state.put("tasksBackground",prefs.getBoolean("xxt_background",false));
         } catch (Exception ignored) { }
         return state;
     }
@@ -657,21 +683,73 @@ public class MainActivity extends Activity {
         @JavascriptInterface public String getState() { return state().toString(); }
         @JavascriptInterface public void action(String name, String value) {
             runOnUiThread(() -> {
-                if (!LOCAL_URL.equals(dashboard.getUrl()) || schoolVisible || (xxtLogin!=null&&xxtLogin.visible())) return;
+                if (destroyed || !LOCAL_URL.equals(dashboard.getUrl()) || schoolVisible || (xxtLogin!=null&&xxtLogin.visible())) return;
                 switch (name) {
                     case "tasksLogin": showXxtLogin(); break;
-                    case "tasksSync": if (prefs.getBoolean("demo",false)) toast("请退出示例模式后同步真实待办"); else if(!xxtStore.connected()||"login".equals(xxtClient.status))showXxtLogin();else xxtClient.sync(); break;
+                    case "tasksSync": if (prefs.getBoolean("demo",false)) toast("请退出示例模式后同步真实待办"); else if(!xxtStore.connected()||xxtStore.loginRequired()||"login".equals(xxtClient.status))showXxtLogin();else xxtClient.sync(); break;
                     case "tasksLogout":
-                        xxtClient.cancel();xxtClient.invalidateSession();xxtStore.clear(true);clearTaskUiState();XxtLogin.clearCookies();xxtClient.status="idle";xxtClient.message="已退出学习通，本机待办已清除";render();updateWidgets();break;
-                    case "tasksClear": xxtClient.cancel();xxtStore.clear(false);clearTaskUiState();xxtClient.status="idle";xxtClient.message="学习通待办缓存已清除";render();updateWidgets();break;
+                        xxtClient.cancel();xxtClient.invalidateSession();xxtStore.clear(true);clearTaskUiState();XxtLogin.clearCookies();xxtClient.status="idle";xxtClient.message="已退出学习通，本机待办已清除";updateHomework();render();updateWidgets();break;
+                    case "tasksClear": xxtClient.cancel();xxtStore.clear(false);clearTaskUiState();xxtClient.status=xxtStore.loginRequired()?"login":"idle";xxtClient.message="学习通待办缓存已清除";updateHomework();render();updateWidgets();break;
                     case "tasksVisibility":
-                        try{JSONObject change=new JSONObject(value);if("course".equals(change.optString("type")))xxtClient.cancel();xxtStore.visibility(change);render();updateWidgets();toast("显示设置已保存");}
+                        try{JSONObject change=new JSONObject(value);if("course".equals(change.optString("type")))xxtClient.cancel();xxtStore.visibility(change);updateHomework();render();updateWidgets();toast("显示设置已保存");}
                         catch(Exception e){toast("显示设置未保存，请重试");}break;
                     case "tasksReminder":
-                        try {JSONObject r=new JSONObject(value);String hw=XxtStore.hours(r.getString("homework")),exam=XxtStore.hours(r.getString("exam"));prefs.edit().putBoolean("xxt_remind",r.getBoolean("enabled")).putString("xxt_hw_hours",hw).putString("xxt_exam_hours",exam).apply();render();toast("应用内提醒设置已保存");}
+                        try {JSONObject r=new JSONObject(value);String hw=XxtStore.hours(r.getString("homework")),exam=XxtStore.hours(r.getString("exam"));prefs.edit().putBoolean("xxt_remind",r.getBoolean("enabled")).putString("xxt_hw_hours",hw).putString("xxt_exam_hours",exam).apply();updateHomework();render();toast("应用内提醒设置已保存");}
                         catch(Exception e){toast("请输入 0–720 小时内的正数，逗号分隔，最多 8 个时间");}break;
+                    case "homeworkReminder": saveHomeworkReminder(value); break;
+                    case "homeworkNotificationPermission": openHomeworkNotifications(); break;
+                    case "homeworkExact":
+                        if(Build.VERSION.SDK_INT>=31)openHomeworkSetting(new Intent(android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,Uri.parse("package:"+getPackageName())));
+                        break;
+                    case "tasksBackground":
+                        boolean enabled = "true".equals(value);
+                        prefs.edit().putBoolean("xxt_background",enabled).apply();
+                        if(!enabled)xxtClient.cancelBackground();
+                        updateHomework(); render(); toast(enabled?"后台更新已开启":"后台更新已关闭"); break;
                     case "tasksWidget": pinWidget(true); break;
                     case "libraryWechat": openLibraryWechat(); break;
+                    case "qzxyShow": qzxyVisible = true; qzxy.show(prefs.getBoolean("demo", false)); break;
+                    case "qzxyHide": qzxyVisible = false; hideDryerCode(); break;
+                    case "qzxyLogin":
+                        if (qzxyVisible && !prefs.getBoolean("demo", false)) qzxy.login(value);
+                        break;
+                    case "qzxyQuery":
+                        if (qzxyVisible && !prefs.getBoolean("demo", false)) qzxy.query(value);
+                        break;
+                    case "qzxyLogout":
+                        if (qzxyVisible && !prefs.getBoolean("demo", false)) qzxy.logout();
+                        break;
+                    case "qzxyOfficial":
+                        if (qzxyVisible) openQzxyOfficial();
+                        break;
+                    case "qzxyRecharge":
+                        openWaterRecharge();
+                        break;
+                    case "qzxyHomeScan":
+                    case "qzxyScan":
+                        if (qzxyVisible || "qzxyHomeScan".equals(name)) openQzxyScanner();
+                        break;
+                    case "qzxyDeviceAction":
+                        if (qzxyVisible && !prefs.getBoolean("demo", false)) qzxy.deviceAction(value);
+                        break;
+                    case "qzxyResolveWasher":
+                        if (qzxyVisible && !prefs.getBoolean("demo", false)) qzxy.resolveWasher();
+                        break;
+                    case "qzxyResolveHair":
+                        if (qzxyVisible && !paused && !prefs.getBoolean("demo", false) && qzxy.canResolveHair())
+                            new AlertDialog.Builder(MainActivity.this).setTitle("确认吹风已结束")
+                                    .setMessage("请先确认机器已经停止，或在趣智校园 App 核对本次订单已结束。继续只会清除助手里的提醒。")
+                                    .setNegativeButton("取消", null)
+                                    .setPositiveButton("确认已结束", (dialog, which) -> qzxy.resolveHair()).show();
+                        break;
+                    case "qzxyDryerCode":
+                        if (qzxyVisible && !paused && !prefs.getBoolean("demo", false)) {
+                            if ("device".equals(value) || "account".equals(value)) openDryerCode("device".equals(value));
+                        }
+                        break;
+                    case "qzxyPreviewModes":
+                        if (qzxyVisible && !prefs.getBoolean("demo", false)) qzxy.checkDeviceModes();
+                        break;
                     case "gradeTerms": startGrades("", true); break;
                     case "grades": startGrades(value, false); break;
                     case "timetableEdit": editTimetable(value); break;
@@ -704,50 +782,180 @@ public class MainActivity extends Activity {
                         } catch (Exception e) { toast("请选择学期第一周的周一日期"); }
                         break;
                     case "school": showSchool(); break;
-                    case "demo": xxtClient.cancel();prefs.edit().putBoolean("demo", true).apply(); render(); updateWidgets(); break;
-                    case "live": prefs.edit().putBoolean("demo", false).apply(); render(); updateWidgets(); break;
+                    case "demo":
+                        if (qzxy.preventDemo()) { toast("请先核对趣智校园设备状态，再进入示例模式。"); break; }
+                        xxtClient.cancel();prefs.edit().putBoolean("demo", true).apply(); updateHomework();render(); updateWidgets(); break;
+                    case "live": prefs.edit().putBoolean("demo", false).apply(); updateHomework();render(); updateWidgets(); break;
                     case "threshold":
                         try { double n = Double.parseDouble(value); if (Double.isInfinite(n) || Double.isNaN(n) || n<0 || n>1000) throw new Exception(); prefs.edit().putString("threshold", String.valueOf(n)).apply(); render(); updateWidgets(); toast("提醒阈值已保存"); } catch(Exception e) { toast("请输入 0–1000 之间的数值"); } break;
                     case "widget": pinWidget(false); break;
                     case "clear":
+                        qzxy.clearResults();
                         batch = false; batchQueue.clear();
                         finishRefresh("idle", "");
                         syncStatus = "idle"; syncMessage = "";
                         gradeStatus="idle"; gradeMessage="";
-                        xxtClient.cancel();xxtStore.clear(false);clearTaskUiState();xxtClient.status="idle";xxtClient.message="";
+                        xxtClient.cancel();xxtStore.clear(false);clearTaskUiState();xxtClient.status=xxtStore.loginRequired()?"login":"idle";xxtClient.message="";updateHomework();
                         prefs.edit().remove("snapshot").remove("history").remove("air_snapshot").remove("air_history").remove("water_snapshot").remove("grade_terms").remove("grade_results").remove("timetable").remove("term").remove("term_start").remove("timetable_notes").remove("timetable_slots").remove("time_mode").remove("timetable_imported").remove("timetable_edited").putLong("timetable_revision",prefs.getLong("timetable_revision",0)+1).putBoolean("demo", false).apply(); render(); updateWidgets(); toast("本机记录已清空"); break;
                 }
             });
         }
     }
     private void navigateDestination() {
-        if (dashboard != null) dashboard.evaluateJavascript("window.openPage&&window.openPage(" + JSONObject.quote(destination) + ")", null);
+        if (dashboard == null || !dashboardReady) return;
+        if ("timetable".equals(destination) && destinationCourseDate!=null)
+            dashboard.evaluateJavascript("window.openCourseDay&&window.openCourseDay("+JSONObject.quote(destinationCourseDate)+")",null);
+        else dashboard.evaluateJavascript("window.openPage&&window.openPage(" + JSONObject.quote(destination) + ")", null);
         destination = "home";
+        destinationCourseDate = null;
     }
     private void openLibraryWechat() {
         ClipboardManager clipboard=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
         if(clipboard==null) { toast("无法复制预约链接，请稍后重试"); return; }
         clipboard.setPrimaryClip(ClipData.newPlainText("湖北大学助手 · 图书馆预约",LIBRARY_URL));
         try {
-            Intent intent=getPackageManager().getLaunchIntentForPackage("com.tencent.mm");
+            Intent intent=getPackageManager().getLaunchIntentForPackage(WECHAT_PACKAGE);
             if(intent==null) { toast("预约链接已复制。未找到微信，请安装后在微信中打开链接。"); return; }
             startActivity(intent);
             toast("预约链接已复制，请粘贴到微信文件传输助手，发送后点击链接预约。");
         } catch(Exception e) { toast("预约链接已复制，未能打开微信，请手动进入微信打开链接。"); }
     }
+    private void openQzxyOfficial() {
+        try {
+            Intent official = getPackageManager().getLaunchIntentForPackage("com.klcxkj.zqxy");
+            if (official != null) { startActivity(official); return; }
+        } catch (ActivityNotFoundException | SecurityException ignored) { }
+        toast("未找到趣智校园。请从手机应用商店安装官方 App。");
+    }
+    private void openDryerCode(boolean forScannedDevice) {
+        hideDryerCode();
+        int request = dryerCodeRequest;
+        qzxy.fetchDryerCode(forScannedDevice, (code, message) -> {
+            if (request != dryerCodeRequest || destroyed || isFinishing() || paused || !qzxyVisible) return;
+            AlertDialog.Builder dialog = new AlertDialog.Builder(this).setTitle("吹风机使用码");
+            if (code.isEmpty()) dialog.setMessage(message).setNegativeButton("关闭", null)
+                    .setPositiveButton("打开趣智校园 App", (d, which) -> openQzxyOfficial());
+            else dialog.setMessage(code + "\n\n" + (forScannedDevice ? "" : "这是默认项目的使用码。")
+                            + "请在支持使用码的吹风机键盘上输入。使用费用以设备提示为准。")
+                    .setPositiveButton("完成", null);
+            dryerCodeDialog = dialog.create();
+            dryerCodeDialog.setOnDismissListener(d -> {
+                if (dryerCodeDialog == d) dryerCodeDialog = null;
+            });
+            if (dryerCodeDialog.getWindow() != null)
+                dryerCodeDialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+            dryerCodeDialog.show();
+        });
+    }
+    private void hideDryerCode() {
+        dryerCodeRequest++;
+        if (dryerCodeDialog != null) { dryerCodeDialog.dismiss(); dryerCodeDialog = null; }
+    }
+    private void openQzxyScanner() {
+        if (prefs.getBoolean("demo", false)) { toast("请退出示例模式后扫码。"); return; }
+        if (!qzxy.canScan()) {
+            if (!qzxyVisible) dashboard.evaluateJavascript("window.openPage&&window.openPage('qzxy')", null);
+            toast("请先等设备查询完成，或核对上次使用的设备状态。");
+            return;
+        }
+        qzxy.scanStarted();
+        startActivityForResult(new Intent(this, QzxyScanActivity.class), QZXY_SCAN_REQUEST);
+    }
+    private void openWaterRecharge() {
+        if (prefs.getBoolean("demo", false)) { toast("请退出示例模式后打开充值页面。"); return; }
+        // Android can report a successful launch even if WeChat ignores the URL.
+        // Always have the fixed entry link ready, never a cashier URL or order details.
+        boolean copied = false;
+        ClipboardManager clipboard = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+        if (clipboard != null) {
+            try {
+                clipboard.setPrimaryClip(ClipData.newPlainText("湖北大学后勤 · 共享设备充值", WATER_URL));
+                copied = true;
+            } catch (SecurityException ignored) { }
+        }
+
+        Intent direct = new Intent(Intent.ACTION_VIEW, Uri.parse(WATER_URL))
+                .addCategory(Intent.CATEGORY_BROWSABLE).setPackage(WECHAT_PACKAGE);
+        Intent launch = getPackageManager().getLaunchIntentForPackage(WECHAT_PACKAGE);
+        if (startRechargeTarget(direct) || (launch != null && startRechargeTarget(launch))) {
+            toast(copied ? "充值链接已复制。若只打开微信首页，请在「文件传输助手」粘贴发送，再点开链接。"
+                    : "未能复制链接，请从微信里的学校微门户打开「共享设备充值」。");
+        } else {
+            toast(copied ? "未能打开微信。充值链接已复制，请在微信中打开。"
+                    : "未能打开微信，请确认已安装并登录微信。");
+        }
+    }
+    private boolean startRechargeTarget(Intent intent) {
+        try { startActivity(intent); return true; }
+        catch (ActivityNotFoundException | SecurityException e) { return false; }
+    }
+    @Override protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request != QZXY_SCAN_REQUEST || qzxy == null) return;
+        String mac = result == RESULT_OK && data != null ? data.getStringExtra(QzxyScanActivity.RESULT_MAC) : null;
+        if (mac != null && !prefs.getBoolean("demo", false)) {
+            if (!qzxyVisible) { destination = "qzxy"; navigateDestination(); }
+            qzxy.scanFinished(mac);
+        } else qzxy.scanFinished("");
+    }
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent); setIntent(intent);
         destination = intentPage(intent);
+        destinationCourseDate = courseDate(intent,destination);
+        if ("tasks".equals(destination)||destinationCourseDate!=null) {
+            if (xxtLogin!=null&&xxtLogin.visible()) {xxtLogin.hide();xxtRuntime.loginOpen(false);}
+            showDashboard();
+        }
         navigateDestination();
     }
     private static String intentPage(Intent intent) {String p=intent.getStringExtra("page");return "tasks".equals(p)?"tasks":"timetable".equals(p)?"timetable":"home";}
+    private static String courseDate(Intent intent,String page) {
+        String date = intent.getStringExtra(EnergyWidgetProvider.DATE_EXTRA);
+        return "timetable".equals(page)&&date!=null&&date.matches("[0-9]{4}-[0-9]{2}-[0-9]{2}")?date:null;
+    }
     private void clearTaskUiState() {
         dashboard.evaluateJavascript("(function(){try{Object.keys(localStorage).forEach(function(k){if(k.indexOf('hubu-task-seen:')===0||k.indexOf('hubu-reminder:')===0)localStorage.removeItem(k)})}catch(e){}})()",null);
     }
+    private void onXxtUpdated() { if (!destroyed) {render(); updateWidgets();} }
+    private void updateHomework() {
+        xxtRuntime.reminder.reconcile(false);
+        xxtRuntime.scheduleWork();
+    }
+    private void saveHomeworkReminder(String value) {
+        try {
+            boolean wasEnabled=xxtRuntime.reminder.enabled();
+            xxtRuntime.reminder.save(new JSONObject(value));
+            render();toast("作业通知设置已保存");
+            if(!wasEnabled&&xxtRuntime.reminder.enabled()&&Build.VERSION.SDK_INT>=33
+                    &&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)
+                requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},HOMEWORK_NOTIFICATION_REQUEST);
+        } catch(IllegalArgumentException e) {toast(e.getMessage());}
+        catch(org.json.JSONException e) {toast("作业通知设置未保存，请重试");}
+    }
+    private void openHomeworkSetting(Intent intent) {
+        try {startActivity(intent);}
+        catch(android.content.ActivityNotFoundException e) {toast("请在系统设置中查看湖北大学助手的权限");}
+    }
+    private void openHomeworkNotifications() {
+        Intent intent;
+        if(Build.VERSION.SDK_INT>=26) {
+            xxtRuntime.reminder.createChannel();
+            if(getSystemService(android.app.NotificationManager.class).areNotificationsEnabled()) {
+                intent=new Intent(android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                        .putExtra(android.provider.Settings.EXTRA_CHANNEL_ID,HomeworkReminder.CHANNEL);
+            } else intent=new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS);
+            intent.putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,getPackageName());
+        } else intent=new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName()));
+        openHomeworkSetting(intent);
+    }
+    @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] results) {
+        super.onRequestPermissionsResult(request,permissions,results);
+        if(request==HOMEWORK_NOTIFICATION_REQUEST){updateHomework();render();}
+    }
     private void showXxtLogin() {
         if(prefs.getBoolean("demo",false)){toast("请退出示例模式后连接学习通");return;}
-        xxtClient.cancel();xxtClient.invalidateSession();
-        if(xxtLogin==null)xxtLogin=new XxtLogin(this,shell,()->{dashboard.bringToFront();render();},()->xxtClient.sync());
+        xxtRuntime.loginOpen(true);xxtClient.cancel();xxtClient.invalidateSession();
+        if(xxtLogin==null)xxtLogin=new XxtLogin(this,shell,()->{xxtRuntime.loginOpen(false);dashboard.bringToFront();render();},()->xxtClient.sync());
         xxtLogin.show();
     }
     private void pinWidget(boolean tasks) {
@@ -761,9 +969,10 @@ public class MainActivity extends Activity {
         EnergyWidgetProvider.updateAll(this, manager, manager.getAppWidgetIds(new ComponentName(this, EnergyWidgetProvider.class)));
         TasksWidgetProvider.updateAll(this, manager, manager.getAppWidgetIds(new ComponentName(this, TasksWidgetProvider.class)));
     }
-    @Override public void onBackPressed() { if(xxtLogin!=null&&xxtLogin.visible()){xxtLogin.hide();dashboard.bringToFront();render();}else if (schoolVisible) leaveSchool(); else super.onBackPressed(); }
+    @Override public void onBackPressed() { if(xxtLogin!=null&&xxtLogin.visible()){xxtLogin.hide();xxtRuntime.loginOpen(false);dashboard.bringToFront();render();}else if (schoolVisible) leaveSchool(); else if(qzxyVisible) dashboard.evaluateJavascript("window.QzxyPage.back()", null); else super.onBackPressed(); }
     @Override protected void onPause() {
         super.onPause(); paused = true; refreshHandler.removeCallbacks(poll);
+        hideDryerCode();
         render();
         if(dashboard!=null) dashboard.onPause(); if(school!=null) school.onPause(); CookieManager.getInstance().flush();
         if(xxtLogin!=null)xxtLogin.pause();
@@ -772,15 +981,21 @@ public class MainActivity extends Activity {
         super.onResume(); paused = false;
         if(dashboard!=null) dashboard.onResume(); if(school!=null) school.onResume(); schedulePoll(200);
         if(xxtLogin!=null)xxtLogin.resume();
+        if(qzxyVisible && qzxy!=null) qzxy.refreshRecoveredHair();
+        EnergyWidgetProvider.refresh(this);
+        updateHomework();
         render();
     }
     @Override protected void onStart() {
         super.onStart();
-        if(appStopped) {appStopped=false;if(xxtClient!=null&&xxtStore.connected()&&!prefs.getBoolean("demo",false)&&(xxtLogin==null||!xxtLogin.visible()))xxtClient.sync();}
+        if(appStopped) {appStopped=false;if(xxtClient!=null&&xxtStore.connected()&&!xxtStore.loginRequired()&&!prefs.getBoolean("demo",false)&&(xxtLogin==null||!xxtLogin.visible()))xxtClient.sync();}
     }
-    @Override protected void onStop() {super.onStop();appStopped=true;if(xxtClient!=null)xxtClient.cancel();}
+    @Override protected void onStop() {super.onStop();appStopped=true;if(xxtClient!=null)xxtClient.cancelForeground();}
     @Override protected void onDestroy() {
-        destroyed=true;if(xxtClient!=null)xxtClient.close();if(xxtLogin!=null)xxtLogin.destroy();
+        destroyed=true;
+        if(xxtRuntime!=null)xxtRuntime.detach(xxtUpdated);
+        if(xxtLogin!=null){xxtRuntime.loginOpen(false);xxtLogin.destroy();}
+        if(qzxy!=null)qzxy.close();
         refresh.stop(); refreshHandler.removeCallbacks(poll);
         if(dashboard!=null) dashboard.destroy(); if(school!=null) school.destroy(); super.onDestroy();
     }

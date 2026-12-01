@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#f2f6f6">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none';script-src 'self';style-src 'self' 'unsafe-inline';img-src 'self' data:;connect-src 'none';base-uri 'none';form-action 'none'">
-<title>湖北大学助手</title><link rel="stylesheet" href="campus.css"><link rel="stylesheet" href="liquid.css"><link rel="stylesheet" href="tasks.css"><script src="schedule.js" defer></script><script src="grades.js" defer></script><script src="usage-chart.js" defer></script><script src="task-dates.js" defer></script><script src="task-badge.js" defer></script><script src="task-reminders.js" defer></script><script src="task-display.js" defer></script><script src="app.js" defer></script>
+<title>湖北大学助手</title><link rel="stylesheet" href="campus.css"><link rel="stylesheet" href="liquid.css"><link rel="stylesheet" href="tasks.css"><link rel="stylesheet" href="qzxy.css"><script src="schedule.js" defer></script><script src="grades.js" defer></script><script src="usage-chart.js" defer></script><script src="task-dates.js" defer></script><script src="task-badge.js" defer></script><script src="task-reminders.js" defer></script><script src="task-display.js" defer></script><script src="qzxy.js" defer></script><script src="app.js" defer></script>
 </head>
 <body>
 <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs>
@@ -19,17 +19,26 @@
 <symbol id="arrow" viewBox="0 0 24 24"><path d="M6 18 18 6M6 6h12v12"/></symbol>
 <symbol id="building" viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 7h1m4 0h1M9 11h1m4 0h1M10 21v-6h4v6"/></symbol>
 <symbol id="book" viewBox="0 0 24 24"><path d="M12 6c-3-2-6-2-9-1v15c3-1 6-1 9 1 3-2 6-2 9-1V5c-3-1-6-1-9 1zm0 0v15"/></symbol>
+<symbol id="shower" viewBox="0 0 24 24"><path d="M3 3h5l4 4m-5 5 6-6a5 5 0 0 1 7 7l-6 6zM17 18v2m4-5v2m0 3v1"/></symbol>
+<symbol id="qr-scan" viewBox="0 0 24 24"><path d="M3.5 8V6A2.5 2.5 0 0 1 6 3.5h2m8 0h2A2.5 2.5 0 0 1 20.5 6v2m0 8v2a2.5 2.5 0 0 1-2.5 2.5h-2m-8 0H6A2.5 2.5 0 0 1 3.5 18v-2M3 12h18"/></symbol>
 <symbol id="widget" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 9h18M9 9v12"/></symbol>
 </defs></svg>
 <div class="app">
 <div class="glass-atmosphere" aria-hidden="true"></div>
-<header class="app-header"><div><span class="app-brand">湖北大学助手</span><h1 id="page-title">今天</h1></div><button class="room-button" data-go="settings" aria-label="宿舍与设置"><svg><use href="#building"/></svg><span><small>我的宿舍</small><strong id="header-room">尚未设置</strong></span><span aria-hidden="true">⌄</span></button></header>
+<!-- 首页顶栏：标题是主视觉，扫码与宿舍是快捷操作，沿用宿舍卡片的玻璃、圆角和高度。 -->
+<header class="app-header">
+  <div><span class="app-brand">湖北大学助手</span><h1 id="page-title">今天</h1></div>
+  <div class="header-actions">
+    <button class="room-button header-scan" id="home-qzxy-scan" aria-label="扫一扫，打开趣智校园扫码" title="扫一扫" type="button"><svg aria-hidden="true"><use href="#qr-scan"/></svg></button>
+    <button class="room-button" data-go="settings" aria-label="宿舍与设置"><svg><use href="#building"/></svg><span><small>我的宿舍</small><strong id="header-room">尚未设置</strong></span><span aria-hidden="true">⌄</span></button>
+  </div>
+</header>
 <main>
 <section id="page-home" class="page">
   <div id="demo-banner" class="demo-banner" hidden>示例模式 · 全部为虚构数据 <button id="exit-demo">退出</button></div>
   <button id="home-task-alert" class="home-task-alert" data-go="tasks" hidden><span class="home-alert-icon"><svg><use href="#bell"/></svg></span><span class="home-alert-copy"><strong id="home-task-alert-title"></strong><span id="home-task-alert-copy"></span><small>依据上次同步记录</small></span><span class="home-alert-arrow" aria-hidden="true">›</span></button>
   <div class="home-date"><span id="today-date"></span><small id="today-week"></small></div>
-  <button id="today-card" class="panel today-card" data-go="timetable"><div class="panel-title"><span><svg><use href="#calendar"/></svg>今日课程</span><small id="today-count"></small></div><div id="today-courses"></div><p class="card-footer">查看完整课表 <span class="glass-arrow"><svg><use href="#arrow"/></svg></span></p></button>
+  <button id="today-card" class="panel today-card"><div class="panel-title"><span><svg><use href="#calendar"/></svg><span id="today-course-title">今日课程</span></span><small id="today-count"></small></div><div id="today-courses"></div><p id="today-course-note" class="small-note" hidden>部分下课时间未提供，午夜后重新计算。</p><p class="card-footer"><span id="today-course-link">查看课表日程</span> <span class="glass-arrow"><svg><use href="#arrow"/></svg></span></p></button>
   <div class="home-section-heading"><h2>宿舍余量</h2><button class="text-button" data-go="fees">查看详情 ›</button></div>
   <button class="panel dorm-card fee-entry" data-go="fees" aria-label="查看费用详情"><div class="home-balances">
   <div class="fee-line"><svg><use href="#bolt"/></svg><span>照明</span><strong id="home-lighting">— —</strong><small>度</small><span id="home-lighting-state" class="status"></span></div>
@@ -40,9 +49,61 @@
   <button id="home-tasks-card" class="panel tasks-home-card" data-go="tasks"><div class="panel-title"><span><svg><use href="#bell"/></svg>学习通待办</span><small id="home-task-count"></small></div><div id="home-task-preview"></div><p id="home-task-sync" class="task-home-sync"></p><p class="card-footer">查看全部待办 <span class="glass-arrow"><svg><use href="#arrow"/></svg></span></p></button>
   <div class="home-section-heading"><h2>校园日常</h2></div>
   <div class="campus-services"><button class="widget-promo" id="library-button"><span class="service-icon"><svg><use href="#book"/></svg></span><span>图书馆预约<small>通过微信前往</small></span><svg><use href="#arrow"/></svg></button>
+  <button class="widget-promo" data-go="qzxy"><span class="service-icon"><svg><use href="#shower"/></svg></span><span>趣智校园<small>设备扫码与消费账单</small></span><svg><use href="#arrow"/></svg></button>
   <button class="widget-promo" id="widget-button"><span class="service-icon"><svg><use href="#widget"/></svg></span><span>桌面课表<small>彩色课程小组件</small></span><b>＋</b></button><button class="widget-promo task-widget-promo" data-go="widgets"><span class="service-icon"><svg><use href="#bell"/></svg></span><span>桌面待办<small>作业、考试与通知</small></span><b>＋</b></button></div>
   <details class="home-usage"><summary>近 7 天用电 <span>查看趋势</span></summary><p id="seven-summary" class="chart-summary"></p><div id="home-chart" class="usage-chart"></div><p class="legend"><i></i>照明 <i class="air-dot"></i>空调 <span>虚线为跨日估算</span></p></details>
-  <button id="demo-button" class="text-button demo-link">先看看示例效果 ↗</button><p class="footnote">湖北大学助手 · 测试版 v0.8 · 数据仅保存在本机</p>
+  <button id="demo-button" class="text-button demo-link">先看看示例效果 ↗</button><p class="footnote">湖北大学助手 · 测试版 v0.87 · 数据仅保存在本机</p>
+</section>
+<!-- 趣智校园：顶部扫一扫是主操作；选中设备时优先展示当前设备，钱包、记录和官方入口依次降权。沿用现有卡片与按钮。 -->
+<section id="page-qzxy" class="page qzxy-page" hidden>
+  <div class="page-actions"><button data-go="home">‹ 今天</button><button id="qzxy-official" class="text-button">打开趣智校园 App ↗</button></div>
+  <article id="qzxy-scan-card" class="panel settings-panel qzxy-scan">
+    <div><h3>扫一扫</h3><p>扫描淋浴、饮水、洗烘或吹风设备码，也可从相册选图。</p></div>
+    <button id="qzxy-scan" class="primary-button" type="button"><svg aria-hidden="true"><use href="#qr-scan"/></svg>扫描设备二维码</button>
+  </article>
+  <p id="qzxy-message" class="feedback" role="status" hidden></p>
+  <article id="qzxy-device" class="panel settings-panel" hidden>
+    <h3 id="qzxy-device-name">趣智校园设备</h3><p id="qzxy-device-type" class="small-note" hidden></p><p id="qzxy-device-status" role="status"></p>
+    <label id="qzxy-mode-label" class="qzxy-mode" hidden><span id="qzxy-mode-title">洗衣模式</span><select id="qzxy-mode" aria-labelledby="qzxy-mode-title"></select></label>
+    <p id="qzxy-mode-summary" class="small-note" role="status" hidden></p>
+    <button id="qzxy-device-action" class="primary-button" type="button" hidden></button>
+    <button id="qzxy-hair-refresh" class="text-button" type="button" hidden>刷新吹风状态</button>
+    <button id="qzxy-preview-modes" class="primary-button" type="button" hidden>检查套餐</button>
+    <p id="qzxy-mode-preview-message" class="small-note" role="status" hidden></p>
+    <ul id="qzxy-mode-preview-list" class="qzxy-bill-list" hidden></ul>
+    <button id="qzxy-device-dryer-code" class="text-button" type="button" hidden>查看这台吹风机的使用码</button>
+    <button id="qzxy-device-official" class="text-button" type="button" hidden>到趣智校园 App 核对 ↗</button>
+    <button id="qzxy-resolve-washer" class="text-button" type="button" hidden>已核对订单，重新查询</button>
+    <button id="qzxy-resolve-hair" class="text-button" type="button" hidden>已确认吹风结束</button>
+  </article>
+  <article id="qzxy-preview" class="panel settings-panel" hidden>
+    <h3>趣智校园预览</h3><p>在安卓应用中登录后，可以查看趣智校园钱包和用水账单。</p>
+    <button id="qzxy-example" class="secondary-button" type="button">查看示例</button>
+  </article>
+  <article id="qzxy-login" class="panel settings-panel" hidden>
+    <h3>登录趣智校园</h3><p>使用已注册的趣智校园账号。只有短信登录的账号，可先在官方 App 内设置密码。</p>
+    <form id="qzxy-form" class="qzxy-form" autocomplete="off">
+      <label>手机号<input id="qzxy-phone" type="tel" inputmode="numeric" maxlength="11" pattern="1[0-9]{10}" required placeholder="请输入手机号"></label>
+      <label>趣智校园密码<input id="qzxy-password" type="password" maxlength="128" required placeholder="请输入密码"></label>
+      <button id="qzxy-submit" class="primary-button" type="submit">登录</button>
+    </form>
+    <p class="qzxy-note">登录请求由手机直接发往趣智校园，助手不保存密码。登录第三方客户端可能使另一个设备上的会话失效。</p>
+  </article>
+  <article id="qzxy-account" class="panel metric qzxy-wallet" hidden>
+    <div class="metric-heading"><span>趣智校园钱包</span><span id="qzxy-account-label"></span></div>
+    <strong id="qzxy-balance">—</strong>
+    <p>此余额与宿舍水费和校园卡余额分别计算。</p>
+  </article>
+  <button id="qzxy-recharge" class="widget-promo" type="button"><span class="service-icon"><svg aria-hidden="true"><use href="#water"/></svg></span><span>趣智校园充值<small>前往微信 · 共享设备充值</small></span><svg aria-hidden="true"><use href="#arrow"/></svg></button>
+  <div id="qzxy-account-details" hidden>
+    <button id="qzxy-dryer-code" class="widget-promo" type="button" hidden><span class="service-icon"><svg aria-hidden="true"><use href="#bolt"/></svg></span><span>吹风机使用码<small>适用于带数字键盘的机型</small></span><svg aria-hidden="true"><use href="#arrow"/></svg></button>
+    <article class="panel settings-panel">
+      <div class="qzxy-bill-head"><h3>用水账单</h3><label for="qzxy-month" class="qzxy-month-label">月份</label><select id="qzxy-month" aria-label="账单月份"></select></div>
+      <p id="qzxy-bill-empty"></p><ul id="qzxy-bill-list" class="qzxy-bill-list"></ul>
+      <p class="qzxy-note">显示登录账号默认项目最近三个自然月的用水消费。</p>
+    </article>
+    <div id="qzxy-actions" class="qzxy-actions"><button id="qzxy-refresh" class="text-button" type="button"><svg aria-hidden="true"><use href="#sync"/></svg>刷新余额和账单</button><button id="qzxy-logout" class="text-button" type="button">退出登录</button></div>
+  </div>
 </section>
 <section id="page-tasks" class="page tasks-page" hidden>
   <div class="page-actions"><button data-go="home">‹ 今天</button><button id="tasks-refresh" class="text-button" data-action="tasksSync"><svg><use href="#sync"/></svg><span>刷新待办</span></button></div>
@@ -68,20 +129,20 @@
 </section>
 <section id="page-widgets" class="page widget-preview-page" hidden>
   <div class="page-actions"><button data-go="home">‹ 今天</button><span class="preview-chip">外观预览</span></div>
-  <p class="widget-intro">把今天的课程和待办，放在桌面上。</p>
+  <p class="widget-intro">在桌面查看课程和待办，今天的课上完后自动预告明天。</p>
   <div class="widget-surface">
     <div class="widget-example-heading"><h2>课表小组件</h2><span>4 × 2</span></div>
-    <article class="desktop-widget course-widget" aria-label="桌面课表组件预览"><header><span><svg><use href="#calendar"/></svg> 今日课程 / <span id="widget-preview-day"></span></span><small id="widget-preview-week"></small></header><div id="widget-course-preview"></div></article><button class="secondary-button" data-action="widget">添加课表小组件</button>
+    <article class="desktop-widget course-widget" aria-label="桌面课表组件预览"><header><span><svg><use href="#calendar"/></svg><span id="widget-preview-day"></span></span><small id="widget-preview-week"></small></header><div id="widget-course-preview"></div><p id="widget-course-note" class="widget-cache" hidden>部分下课时间未提供，午夜后重新计算。</p></article><button class="secondary-button" data-action="widget">添加课表小组件</button>
     <div class="widget-example-heading"><h2>学习通待办小组件</h2><span>4 × 2</span></div>
     <article class="desktop-widget task-desktop-widget" aria-label="桌面学习通待办组件预览"><header><span><svg><use href="#bell"/></svg> 学习通待办</span><small id="widget-task-count"></small></header><div id="widget-tasks-preview"></div><p class="widget-cache" id="widget-task-cache"></p></article><button class="secondary-button" data-action="tasksWidget">添加待办小组件</button>
   </div>
-  <p class="small-note">安卓应用可分别添加两种桌面小组件。小组件依据本机缓存显示，系统约每 30 分钟更新，可能延迟；点击打开助手即可同步。</p>
+  <p class="small-note">小组件显示本机数据。课表在下课后和午夜尝试刷新；实际刷新时间由安卓系统安排。</p>
 </section>
 <section id="page-fees" class="page" hidden>
   <div class="page-actions"><button data-go="home">‹ 今天</button><button data-action="sync" class="text-button"><svg><use href="#sync"/></svg>刷新三项</button></div>
   <div class="fee-grid"><article class="panel metric"><div class="metric-heading">照明<button data-action="lighting" aria-label="刷新照明">↻</button></div><strong><span id="lighting-energy">— —</span> <small>度</small></strong><p>≈ <span id="lighting-money">— —</span> 元</p><p id="lighting-estimate" class="teal"></p><small id="lighting-time"></small></article>
   <article class="panel metric"><div class="metric-heading">空调<button data-action="aircon" aria-label="刷新空调">↻</button></div><strong><span id="air-energy">— —</span> <small>度</small></strong><p>≈ <span id="air-money">— —</span> 元</p><p id="air-estimate" class="teal"></p><small id="air-time"></small></article>
-  <article class="panel metric water-metric"><div><div class="metric-heading">水费账户</div><strong>¥ <span id="water-money">— —</span></strong><p id="water-time"></p></div><button data-action="water" class="icon-button" aria-label="刷新水费"><svg><use href="#sync"/></svg></button></article></div>
+  <article class="panel metric water-metric"><div><div class="metric-heading">水费账户</div><strong>¥ <span id="water-money">— —</span></strong><p id="water-time"></p></div><div class="water-account-actions"><button data-action="water" class="icon-button" aria-label="刷新水费"><svg><use href="#sync"/></svg></button><button id="water-qzxy-recharge" class="text-button" type="button">趣智校园充值 ↗</button></div></article></div>
   <div id="fee-feedback" class="feedback" role="status" hidden></div><div id="low-warning" class="feedback warning" hidden></div>
   <button id="sync-button" class="primary-button" data-action="sync"><svg><use href="#sync"/></svg><span>刷新照明、空调和水费</span></button><p class="small-note">每项独立保存查询时间，失败时保留原结果。</p>
   <button id="school-button" class="text-button" data-action="school">打开后勤页面 / 重新登录 ↗</button>
@@ -112,7 +173,27 @@
   <article class="panel settings-panel"><h3>学期日期</h3><p>选择当前学期第一周的周一。课表和桌面小组件按此计算周次，不自动猜测校历。</p><form id="term-form"><label for="term-start">第一周周一</label><input id="term-start" type="date" required><button class="primary-button" type="submit">保存学期日期</button></form><p id="term-info" class="small-note"></p></article>
   <article class="panel settings-panel"><h3>低电量提示</h3><form id="threshold-form"><label for="threshold">照明 / 空调提醒阈值（度）</label><input id="threshold" type="number" min="0" max="1000" step="0.1" required><button class="primary-button" type="submit">保存提醒阈值</button></form><p class="small-note">仅应用内提示，费用不在后台自动刷新。</p></article>
   <article class="panel settings-panel task-settings"><div class="settings-heading"><h3>学习通待办</h3><span id="tasks-login-state" class="settings-status">未连接</span></div><p id="tasks-account-copy">登录后，在每次打开助手时更新作业、考试和未读通知。</p><button id="tasks-login-button" class="secondary-button" data-action="tasksLogin">登录学习通</button><button id="tasks-logout" class="text-button" hidden>退出登录并清除待办</button><button id="tasks-clear" class="text-button">清除学习通待办缓存</button></article>
-  <article class="panel settings-panel task-settings"><div class="settings-heading"><h3>应用内待办提醒</h3><label class="switch-row"><span>开启提醒</span><input id="tasks-reminder-enabled" type="checkbox" checked><i></i></label></div><div class="reminder-time-grid"><label for="tasks-reminder-start">作业截止前 · 小时<input id="tasks-reminder-start" type="text" value="24, 6, 1" placeholder="例如 24, 6, 1" inputmode="decimal"></label><label for="tasks-reminder-end">考试开始前 · 小时<input id="tasks-reminder-end" type="text" value="24, 1" placeholder="例如 24, 1" inputmode="decimal"></label></div><p class="small-note">多个时间用逗号隔开，例如 24, 6, 1。每次打开时同步；只在应用内提示，不用闹钟，也不在关闭后推送。23:00–7:00 仅提示不足 1 小时的紧急事项。</p><button id="tasks-reminder-save" class="secondary-button">保存提醒设置</button></article>
+  <!-- 提醒方式与免打扰优先，权限状态辅助说明，仅保留一个保存操作。沿用现有设置卡片的字号、圆角、间距和颜色。 -->
+  <article class="panel settings-panel task-settings" id="homework-settings">
+    <div class="settings-heading"><h3>作业系统通知</h3><label class="switch-row"><span>开启通知</span><input id="homework-enabled" type="checkbox"><i></i></label></div>
+    <div id="homework-options" hidden>
+      <label class="homework-control">提醒方式<select id="homework-mode"><option value="deadline">按截止时间</option><option value="daily">每天固定时间</option></select></label>
+      <p id="homework-by-deadline" class="homework-hint">使用下方「作业截止前」的设置，填几个时间就最多提醒几次。</p>
+      <label id="homework-by-day" class="homework-control" hidden>每天提醒时间<input id="homework-times" type="text" value="08:00, 18:00" placeholder="例如 08:00, 18:00" aria-describedby="homework-times-help"><small id="homework-times-help">用逗号分隔，最多 8 个时间。</small></label>
+      <label class="switch-row homework-quiet"><span>免打扰</span><input id="homework-quiet" type="checkbox" checked><i></i></label>
+      <div class="reminder-time-grid" id="homework-quiet-times"><label>开始<input id="homework-start" type="time" value="00:00" required></label><label>结束<input id="homework-end" type="time" value="08:00" required></label></div>
+      <p id="homework-quiet-help" class="homework-hint">免打扰结束时，合并补发尚未截止的作业，并显示还剩多久。</p>
+    </div>
+    <p id="homework-status" class="small-note" role="status">开启后，退到后台也能提醒已同步的作业。</p>
+    <button id="homework-permission" class="text-button" data-action="homeworkNotificationPermission" hidden>打开系统通知设置</button>
+    <button id="homework-exact" class="text-button" data-action="homeworkExact" hidden>允许精确提醒</button>
+    <button id="homework-save" class="secondary-button">保存作业通知</button>
+  </article>
+  <article class="panel settings-panel task-settings">
+    <div class="settings-heading"><h3>后台更新</h3><label class="switch-row"><span>定时检查作业</span><input id="tasks-background" type="checkbox"><i></i></label></div>
+    <p id="tasks-background-info">默认只在打开助手时更新。开启后，有网络时约每 2 小时尝试检查新作业和提交状态，无需常驻进程。</p>
+  </article>
+  <article class="panel settings-panel task-settings"><div class="settings-heading"><h3>待办提醒时间</h3><label class="switch-row"><span>应用内提醒</span><input id="tasks-reminder-enabled" type="checkbox" checked><i></i></label></div><div class="reminder-time-grid"><label for="tasks-reminder-start">作业截止前 · 小时<input id="tasks-reminder-start" type="text" value="24, 6, 1" placeholder="例如 24, 6, 1" inputmode="decimal"></label><label for="tasks-reminder-end">考试开始前 · 小时<input id="tasks-reminder-end" type="text" value="24, 1" placeholder="例如 24, 1" inputmode="decimal"></label></div><p class="small-note">用逗号分隔，最多 8 个提前时间。开启作业系统通知后，作业改由系统提醒；考试和站内消息仍在应用内提示。</p><button id="tasks-reminder-save" class="secondary-button">保存提醒时间</button></article>
   <article class="panel settings-links"><button id="settings-widget">课表与学习通待办小组件 <span>›</span></button><button id="settings-import">导入 / 重新导入学期课表 <span>›</span></button><button id="settings-demo">体验示例数据 <span>›</span></button><button id="clear-button">清空本机费用、课表、成绩和待办 <span>›</span></button></article><p class="small-note">学习通可以长期保持登录。学校账号登录只能短暂保留，登录一次后，有效期间内即可查询费用、课表和成绩，失效后需重新登录。费用来自智慧后勤，课表来自教务系统。课表只在你主动导入时联网，之后本地查看；调课时可点课程卡片编辑并选择颜色。</p>
 </section>
 </main>

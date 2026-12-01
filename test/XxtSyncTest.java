@@ -82,5 +82,33 @@ public class XxtSyncTest {
             sync(periodClient);XxtTest.ok(periodStore.visible(System.currentTimeMillis()).length()==1,"refresh cannot resurrect manual hidden notice");
             System.out.println("Xxt sync periods: first scan, skipped network, cached visibility, manual include and hidden refresh passed");
         }finally{periodClient.close();}
+        XxtStore backgroundStore=new XxtStore(XxtTest.prefs());
+        Fixtures background=new Fixtures();
+        XxtClient shared=new XxtClient(backgroundStore,()->{},background,background,0);
+        try {
+            sync(shared);
+            AtomicInteger completions=new AtomicInteger();
+            XxtTest.ok(shared.syncBackground(completions::incrementAndGet)<0,"background off by default");
+            backgroundStore.prefs.edit().putBoolean("xxt_background",true).apply();
+            int notices=background.noticePages;
+            background.entered=new CountDownLatch(1);background.release=new CountDownLatch(1);
+            int token=shared.syncBackground(completions::incrementAndGet);
+            XxtTest.ok(token>=0&&background.entered.await(2,TimeUnit.SECONDS),"starts optional check");
+            shared.cancelForeground();
+            XxtTest.ok(shared.syncBackground(completions::incrementAndGet)<0&&completions.get()==0,"one background run, not cancelled by foreground stop");
+            background.release.countDown();
+            long until=System.currentTimeMillis()+5000;
+            while(completions.get()==0&&System.currentTimeMillis()<until)Thread.sleep(5);
+            XxtTest.ok(completions.get()==1&&background.noticePages==notices,"background updates only homework");
+            background.uid="unexpected-account";
+            CountDownLatch stopped=new CountDownLatch(1);
+            String oldAccount=backgroundStore.account();
+            XxtTest.ok(shared.syncBackground(stopped::countDown)>=0&&stopped.await(3,TimeUnit.SECONDS)
+                    &&backgroundStore.loginRequired()&&backgroundStore.account().equals(oldAccount)
+                    &&!backgroundStore.backgroundAllowed(),"account changes stop periodic sync and retain existing cache");
+            XxtTest.ok(backgroundStore.visible(System.currentTimeMillis()).length()==2,"cache remains available after session invalidation");
+            sync(shared);
+            XxtTest.ok(!backgroundStore.loginRequired()&&!backgroundStore.account().equals(oldAccount),"foreground login can switch account and resume periodic work");
+        }finally{shared.close();}
     }
 }

@@ -1,0 +1,37 @@
+.header-actions { display:flex; gap:8px; align-items:center; min-width:0; justify-content:flex-end; }
+.header-actions .room-button { max-width:100%; }
+.header-actions .room-button:not(.header-scan) { min-width:0; }
+.header-actions .room-button>span:first-of-type { min-width:0; }
+.header-actions .room-button small { white-space:nowrap; }
+.header-actions .header-scan { display:none; width:52px; min-width:52px; padding:0; place-items:center; border-radius:50%; }
+.header-actions .header-scan svg { width:24px; height:24px; }
+body[data-screen="home"] .header-actions .header-scan { display:grid; }
+body[data-screen="home"] .app-header { column-gap:8px; }
+body[data-screen="home"] .app-header>div:first-child { flex-shrink:0; }
+.water-account-actions { display:grid; justify-items:end; flex-shrink:0; }
+.water-account-actions .text-button { min-height:44px; }
+.qzxy-form { display:grid; gap:12px; margin-top:16px; }
+.qzxy-form label { display:grid; gap:6px; margin:0; color:var(--ink); }
+.qzxy-form input { width:100%; min-width:0; }
+.qzxy-page .qzxy-note { margin:14px 0 0; }
+.qzxy-wallet .metric-heading { gap:8px; }
+.qzxy-wallet .metric-heading span:last-child { color:var(--muted); font-size:12px; }
+.qzxy-scan h3 { margin:0 0 4px; }
+.qzxy-scan p { margin:0 0 16px; }
+.qzxy-scan .secondary-button { display:flex; gap:8px; align-items:center; justify-content:center; }
+.qzxy-scan .secondary-button svg { width:19px; height:19px; }
+.qzxy-bill-head,.qzxy-actions { display:flex; gap:8px; align-items:center; justify-content:space-between; flex-wrap:wrap; }
+.qzxy-bill-head h3 { margin:0 auto 0 0; }
+.qzxy-bill-head .qzxy-month-label { margin:0; }
+.qzxy-bill-head select { color:var(--ink); border:1px solid #b7ceca; background:#f9fcfb; min-height:40px; border-radius:12px; padding:6px 9px; }
+.qzxy-bill-list { margin:10px 0 0; padding:0; list-style:none; }
+.qzxy-bill-list li { display:flex; align-items:baseline; justify-content:space-between; gap:12px; border-top:1px solid #b7ceca; padding:12px 0; }
+.qzxy-bill-list li div { min-width:0; overflow-wrap:anywhere; font-size:14px; }
+.qzxy-bill-list small { display:block; margin-top:4px; color:var(--muted); font-size:12px; }
+.qzxy-bill-list strong { flex:none; font-size:14px; font-weight:600; font-variant-numeric:tabular-nums; }
+.qzxy-actions { padding:0 6px; }
+.qzxy-actions button,.qzxy-page .page-actions button { min-height:44px; }
+.qzxy-mode { display:grid; gap:8px; margin:12px 0; }
+.qzxy-mode[hidden] { display:none; }
+.qzxy-mode select { width:100%; min-width:0; min-height:44px; padding:8px 10px; border:1px solid #b7ceca; border-radius:12px; background:#f9fcfb; color:#193834; font:inherit; }
+#qzxy-device .text-button { min-height:44px; }

@@ -19,7 +19,7 @@
   }
   function pad(n) { return String(n).padStart(2,'0'); }
   function iso(d) { return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate()); }
-  function taskDate(value,now){return TaskDates.parse(value,now);}
+  function taskDate(value,now){return typeof value==='number'&&value>0?new Date(value):TaskDates.parse(value,now);}
   function stamp(time) { var d=taskDate(time);return d?(d.getMonth()+1)+'/'+d.getDate()+' '+pad(d.getHours())+':'+pad(d.getMinutes()):'尚未查询'; }
   function number(v) { return v!=null&&v!==''&&Number.isFinite(Number(v))?Number(v).toFixed(2):'— —'; }
   function demoData() {
@@ -35,13 +35,13 @@
   function initial() {
     if(native){try{return JSON.parse(window.EnergyApp.getState())}catch(e){}}
     var saved={};try{saved=JSON.parse(localStorage.getItem('hubu-campus-preview')||'{}')}catch(e){}
-    return {mode:new URLSearchParams(location.search).get('demo')==='1'?'demo':saved.mode||'empty',threshold:saved.threshold==null?10:saved.threshold,termStart:saved.termStart||'',lighting:{},aircon:{},water:{},timetable:saved.timetable||[],term:saved.term||'',timetableRevision:saved.timetableRevision||0,tasksDisplayRules:saved.tasksDisplayRules||{},tasks:saved.tasks||[],tasksLastSync:saved.tasksLastSync||0,tasksReminderEnabled:saved.tasksReminderEnabled!==false,tasksReminderStart:saved.tasksReminderStart||'24, 6, 1',tasksReminderEnd:saved.tasksReminderEnd||'24, 1',tasksLoggedIn:false,native:false};
+    return {mode:new URLSearchParams(location.search).get('demo')==='1'?'demo':saved.mode||'empty',threshold:saved.threshold==null?10:saved.threshold,termStart:saved.termStart||'',lighting:{},aircon:{},water:{},timetable:saved.timetable||[],term:saved.term||'',timetableRevision:saved.timetableRevision||0,tasksDisplayRules:saved.tasksDisplayRules||{},tasks:saved.tasks||[],tasksLastSync:saved.tasksLastSync||0,tasksReminderEnabled:saved.tasksReminderEnabled!==false,tasksReminderStart:saved.tasksReminderStart||'24, 6, 1',tasksReminderEnd:saved.tasksReminderEnd||'24, 1',homeworkReminder:saved.homeworkReminder,tasksBackground:saved.tasksBackground,tasksLoggedIn:false,native:false};
   }
   function data() {var d=state.mode==='demo'?(demoCache||(demoCache=demoData())):state;return native&&state.mode!=='demo'?d:TaskDisplay.apply(d,state.tasksDisplayRules||{});}
   function toast(value) { text('toast',value);$('toast').hidden=false;clearTimeout(timer);timer=setTimeout(function(){$('toast').hidden=true},3000); }
   function modal(title,message,confirm,callback) { lastFocus=document.activeElement;text('modal-title',title);text('modal-text',message);text('modal-confirm',confirm||'知道了');$('modal-cancel').hidden=!callback;confirmAction=callback;$('modal').hidden=false;$('modal-confirm').focus(); }
   function closeModal() { $('modal').hidden=true;if(lastFocus)lastFocus.focus(); }
-  function persist() { localStorage.setItem('hubu-campus-preview',JSON.stringify({mode:state.mode,threshold:state.threshold,termStart:state.termStart,timetable:state.timetable,term:state.term,timetableRevision:state.timetableRevision,tasksDisplayRules:state.tasksDisplayRules||{},tasks:state.tasks,tasksLastSync:state.tasksLastSync,tasksReminderEnabled:state.tasksReminderEnabled,tasksReminderStart:state.tasksReminderStart,tasksReminderEnd:state.tasksReminderEnd})); }
+  function persist() { localStorage.setItem('hubu-campus-preview',JSON.stringify({mode:state.mode,threshold:state.threshold,termStart:state.termStart,timetable:state.timetable,term:state.term,timetableRevision:state.timetableRevision,tasksDisplayRules:state.tasksDisplayRules||{},tasks:state.tasks,tasksLastSync:state.tasksLastSync,tasksReminderEnabled:state.tasksReminderEnabled,tasksReminderStart:state.tasksReminderStart,tasksReminderEnd:state.tasksReminderEnd,homeworkReminder:state.homeworkReminder,tasksBackground:state.tasksBackground})); }
   function action(name,value) {
     feeChart.close();
     if(native){window.EnergyApp.action(name,String(value==null?'':value));return;}
@@ -53,21 +53,44 @@
     if(name==='clear'){state.mode='empty';state.termStart='';state.timetable=[];state.term='';state.gradeTerms=[];state.gradeResults={};state.tasks=[];state.tasksLastSync=0;state.timetableRevision=(state.timetableRevision||0)+1;persist();render();return;}
     if(name==='tasksClear'||name==='tasksLogout'){state.tasks=[];state.tasksLastSync=0;persist();render();toast('学习通待办缓存已清除');return;}
     if(name==='tasksWidget'){modal('学习通待办小组件','安卓应用中可添加学习通待办小组件，仅显示上次同步缓存，不在后台联网。');return;}
-    if(name==='widget'){modal('今日课表小组件','安卓应用中可添加今日课程列表，点击小组件直接打开完整课表。课表导入后离线使用。');return;}
+    if(name==='widget'){modal('桌面课表小组件','今天的课上完后，小组件会预告明天。点击打开所显示日期的日程；课表导入后可离线使用。');return;}
     modal(name==='timetable'?'导入学期课表':'安卓应用功能',name==='timetable'?'安装应用后，登录教务系统并选择学期、周次「全部」。导入一次即可本机查看一学期，之后可在本机编辑调课和课程颜色。':'浏览器只预览界面。安卓应用的总刷新依次查询照明、空调、水费，并分别保存结果。');
   }
-  window.openPage=function(name){if(!document.getElementById('page-'+name))return;feeChart.close();document.querySelectorAll('.page').forEach(function(p){p.hidden=p.id!=='page-'+name});document.querySelectorAll('button[data-page]').forEach(function(b,index){var active=b.dataset.page===((name==='fees'||name==='widgets')?'home':name);b.classList.toggle('active',active);if(active){b.setAttribute('aria-current','page');document.querySelector('.nav-lens').style.transform='translateX('+(index*100)+'%)';}else b.removeAttribute('aria-current')});text('page-title',{home:'今天',tasks:'学习通待办',widgets:'桌面小组件',fees:'费用',timetable:'课表',grades:'成绩',settings:'设置'}[name]);document.body.dataset.screen=name;if(name==='tasks')updateTaskBadge(data(),true);window.scrollTo(0,0);};
+  window.openPage=function(name){if(!document.getElementById('page-'+name))return;var oldPage=document.body.dataset.screen;if(oldPage==='qzxy'&&name!==oldPage)QzxyPage.exit();feeChart.close();document.querySelectorAll('.page').forEach(function(p){p.hidden=p.id!=='page-'+name});document.querySelectorAll('button[data-page]').forEach(function(b,index){var active=b.dataset.page===((name==='fees'||name==='widgets'||name==='qzxy')?'home':name);b.classList.toggle('active',active);if(active){b.setAttribute('aria-current','page');document.querySelector('.nav-lens').style.transform='translateX('+(index*100)+'%)';}else b.removeAttribute('aria-current')});text('page-title',{home:'今天',qzxy:'趣智校园',tasks:'学习通待办',widgets:'桌面小组件',fees:'费用',timetable:'课表',grades:'成绩',settings:'设置'}[name]);document.body.dataset.screen=name;if(name==='tasks')updateTaskBadge(data(),true);if(name==='qzxy'&&name!==oldPage)QzxyPage.enter(state.mode==='demo');window.scrollTo(0,0);};
   function taskKindLabel(kind){return kind==='homework'?'作业':kind==='exam'?'考试':'通知';}
+  function taskOrder(a,b,now){var da=taskDate(taskDeadline(a),now),db=taskDate(taskDeadline(b),now);return (da?da.getTime():Number.MAX_SAFE_INTEGER)-(db?db.getTime():Number.MAX_SAFE_INTEGER);}
+  function taskDeadline(task){return task.deadlineMillis||task.deadline;}
   function taskTimeLabel(value){if(!value)return '时间未提供';var d=taskDate(value);if(!d)return '时间未提供';var delta=d.getTime()-Date.now(),hours=Math.ceil(delta/3600000);if(delta<=0)return '已过期';if(delta<3600000)return '1 小时内';if(hours<24)return '还有 '+hours+' 小时';return '还有 '+Math.ceil(hours/24)+' 天';}
   function runTaskReminders(d){
     if(state.mode==='demo'||!d.tasksAccountId||!d.tasksLastSync||!d.tasksLoggedIn||!d.tasksBaselineReady||d.tasksSyncStatus==='refreshing'||d.tasksForeground===false||document.hidden)return;
     var key='hubu-reminder:'+d.tasksAccountId+':'+(d.tasksStorageEpoch||0),previous;
     try{previous=JSON.parse(localStorage.getItem(key)||'null')}catch(e){previous=null}
     try{
-      var result=TaskReminders.evaluate(d.tasks,previous,{enabled:d.tasksReminderEnabled!==false,homework:d.tasksReminderStart||'24, 6, 1',exam:d.tasksReminderEnd||'24, 1'},Date.now());
+      var system=state.homeworkReminder&&state.homeworkReminder.enabled;
+      var result=TaskReminders.evaluate(d.tasks,previous,{enabled:d.tasksReminderEnabled!==false,systemHomework:system,homework:d.tasksReminderStart||'24, 6, 1',exam:d.tasksReminderEnd||'24, 1'},Date.now());
       localStorage.setItem(key,JSON.stringify(result.record));
       if(result.alerts.length)toast('学习通：'+result.alerts.length+' 项待办需要留意 · '+result.alerts[0].title);
     }catch(e){}
+  }
+  var homeworkDirty=false;
+  function homeworkOptions(){
+    var daily=$('homework-mode').value==='daily',quiet=$('homework-quiet').checked;
+    $('homework-options').hidden=!$('homework-enabled').checked;
+    $('homework-by-day').hidden=!daily;$('homework-by-deadline').hidden=daily;
+    $('homework-quiet-times').hidden=!quiet;$('homework-quiet-help').hidden=!quiet;
+  }
+  function renderHomeworkSettings(){
+    var saved=state.homeworkReminder||{};
+    if(!homeworkDirty){
+      $('homework-enabled').checked=!!saved.enabled;$('homework-mode').value=saved.mode||'deadline';
+      $('homework-times').value=saved.times||'08:00, 18:00';$('homework-quiet').checked=saved.quiet!==false;
+      $('homework-start').value=saved.start||'00:00';$('homework-end').value=saved.end||'08:00';homeworkOptions();
+    }
+    $('homework-permission').hidden=!(native&&saved.enabled&&saved.posting===false);
+    $('homework-exact').hidden=!(native&&saved.enabled&&saved.posting&&saved.exact===false);
+    text('homework-status',!native?'浏览器中可以预览设置，系统通知仅在安卓应用中发送。':!saved.enabled?'开启后，退到后台也能提醒已同步的作业。':!saved.posting?'请允许系统通知，否则手机不会弹出提醒。':!saved.exact?'系统可能延迟提醒，可在系统设置中允许精确提醒。':'已开启。通知横幅和声音由手机系统设置控制。');
+    $('tasks-background').checked=!!state.tasksBackground;
+    text('tasks-background-info',state.tasksBackground&&state.tasksSyncStatus==='login'?'后台更新已暂停，请重新登录学习通。':state.tasksBackground&&!state.tasksLoggedIn?'登录学习通后开始定时检查。':'开启后，有网络时约每 2 小时尝试检查新作业和提交状态，无需常驻进程；实际时间由安卓安排。');
   }
   function renderTasks(d){
     var tasks=d.tasks||[], now=Date.now(), pending=TaskBadge.pending(tasks,now), counts={all:pending.length,homework:0,exam:0,notice:0};pending.forEach(function(t){counts[t.kind]=(counts[t.kind]||0)+1;});
@@ -75,19 +98,19 @@
     var busy=d.tasksSyncStatus==='refreshing';$('tasks-refresh').disabled=busy;$('tasks-refresh').querySelector('span').textContent=busy?'正在同步…':'刷新待办';text('tasks-feedback',d.tasksSyncMessage||'');$('tasks-feedback').hidden=!d.tasksSyncMessage;$('tasks-feedback').className='feedback '+(d.tasksSyncStatus==='partial'?'error':d.tasksSyncStatus||'idle');
     text('home-task-count',pending.length?pending.length+' 项待办':'暂无待办');text('home-task-sync',d.tasksLastSync?'上次同步 '+stamp(d.tasksLastSync):'尚未同步');
     var preview=$('home-task-preview');preview.replaceChildren();
-    pending.slice().sort(function(a,b){return (a.deadline||'9999').localeCompare(b.deadline||'9999')}).slice(0,2).forEach(function(t){var row=document.createElement('div');row.className='task-mini-row';var dot=document.createElement('i');dot.className='task-dot '+t.kind;var copy=document.createElement('span');copy.textContent=t.title;var time=document.createElement('small');time.textContent=t.kind==='notice'?'未读':taskTimeLabel(t.deadline);row.append(dot,copy,time);preview.appendChild(row);});
+    pending.slice().sort(function(a,b){return taskOrder(a,b,now)}).slice(0,2).forEach(function(t){var row=document.createElement('div');row.className='task-mini-row';var dot=document.createElement('i');dot.className='task-dot '+t.kind;var copy=document.createElement('span');copy.textContent=t.title;var time=document.createElement('small');time.textContent=t.kind==='notice'?'未读':taskTimeLabel(taskDeadline(t));row.append(dot,copy,time);preview.appendChild(row);});
     if(!pending.length){var empty=document.createElement('p');empty.className='task-mini-empty';empty.textContent='打开助手后同步作业、考试与通知';preview.appendChild(empty);}
-    var urgent=pending.filter(function(t){var date=taskDate(t.deadline,now),remaining=date?date.getTime()-now:0;return (t.kind==='homework'||t.kind==='exam')&&remaining>0&&remaining<=86400000}).sort(function(a,b){var ad=taskDate(a.deadline,now),bd=taskDate(b.deadline,now);return (ad?ad.getTime():Infinity)-(bd?bd.getTime():Infinity)}),nearest=urgent[0];
-    $('home-task-alert').hidden=!urgent.length;if(nearest){text('home-task-alert-title','24 小时内有 '+urgent.length+' 项待办');text('home-task-alert-copy',nearest.title+' · '+taskTimeLabel(nearest.deadline)+(nearest.kind==='exam'?'开考':'截止'));}
-    $('tasks-priority').hidden=!nearest;if(nearest){text('tasks-priority-title',nearest.title);text('tasks-priority-copy',(nearest.course||'学习通')+' · '+taskTimeLabel(nearest.deadline)+(nearest.kind==='exam'?'开考':'截止'));}
+    var urgent=pending.filter(function(t){var date=taskDate(taskDeadline(t),now),remaining=date?date.getTime()-now:0;return (t.kind==='homework'||t.kind==='exam')&&remaining>0&&remaining<=86400000}).sort(function(a,b){var ad=taskDate(taskDeadline(a),now),bd=taskDate(taskDeadline(b),now);return (ad?ad.getTime():Infinity)-(bd?bd.getTime():Infinity)}),nearest=urgent[0];
+    $('home-task-alert').hidden=!urgent.length;if(nearest){text('home-task-alert-title','24 小时内有 '+urgent.length+' 项待办');text('home-task-alert-copy',nearest.title+' · '+taskTimeLabel(taskDeadline(nearest))+(nearest.kind==='exam'?'开考':'截止'));}
+    $('tasks-priority').hidden=!nearest;if(nearest){text('tasks-priority-title',nearest.title);text('tasks-priority-copy',(nearest.course||'学习通')+' · '+taskTimeLabel(taskDeadline(nearest))+(nearest.kind==='exam'?'开考':'截止'));}
     ['all','homework','exam','notice'].forEach(function(k){text('task-filter-'+k+'-count',counts[k]||'');});
     var filter=document.querySelector('.task-filters button.selected'),list=$('tasks-list');filter=filter?filter.dataset.taskFilter:'all';list.replaceChildren();var shown=filter==='all'?pending:pending.filter(function(t){return t.kind===filter});
-    shown.slice().sort(function(a,b){return (a.deadline||'9999').localeCompare(b.deadline||'9999')}).forEach(function(t){var card=document.createElement('article');card.className='task-card '+t.kind+(t===nearest?' task-urgent':'');var top=document.createElement('div');top.className='task-card-top';var badge=document.createElement('span');badge.className='task-badge '+t.kind;badge.textContent=taskKindLabel(t.kind);var time=document.createElement('strong');time.textContent=t.kind==='notice'?'未读':taskTimeLabel(t.deadline);top.append(badge,time);var title=document.createElement('h3');title.textContent=t.title;var meta=document.createElement('p');meta.textContent=(t.course||'学习通')+' · '+(t.status||'待处理');card.append(top,title,meta);if(t.deadline){var exact=document.createElement('small');exact.className='task-exact-time';exact.textContent=(t.kind==='exam'?'开考时间 ':'截止时间 ')+stamp(t.deadline);card.appendChild(exact);}if(t.detail){var detail=document.createElement('small');detail.textContent=t.detail;card.append(detail);}if(t.publishedAt){var published=document.createElement('small');published.textContent='发布时间 '+String(t.publishedAt).slice(0,10)+' '+stamp(t.publishedAt).split(' ')[1];card.append(published);}var hide=document.createElement('button');hide.className='text-button task-hide';hide.textContent='隐藏此消息';hide.setAttribute('aria-label','隐藏：'+t.title);hide.onclick=function(){setTaskDisplay({type:'task',key:TaskDisplay.key(t),hidden:true});};card.append(hide);list.appendChild(card);});
+    shown.slice().sort(function(a,b){return taskOrder(a,b,now)}).forEach(function(t){var card=document.createElement('article');card.className='task-card '+t.kind+(t===nearest?' task-urgent':'');var top=document.createElement('div');top.className='task-card-top';var badge=document.createElement('span');badge.className='task-badge '+t.kind;badge.textContent=taskKindLabel(t.kind);var time=document.createElement('strong');time.textContent=t.kind==='notice'?'未读':taskTimeLabel(taskDeadline(t));top.append(badge,time);var title=document.createElement('h3');title.textContent=t.title;var meta=document.createElement('p');meta.textContent=(t.course||'学习通')+' · '+(t.status||'待处理');card.append(top,title,meta);if(t.deadline){var exact=document.createElement('small');exact.className='task-exact-time';exact.textContent=(t.kind==='exam'?'开考时间 ':'截止时间 ')+stamp(taskDeadline(t));card.appendChild(exact);}if(t.detail){var detail=document.createElement('small');detail.textContent=t.detail;card.append(detail);}if(t.publishedAt){var published=document.createElement('small');published.textContent='发布时间 '+String(t.publishedAt).slice(0,10)+' '+stamp(t.publishedAt).split(' ')[1];card.append(published);}var hide=document.createElement('button');hide.className='text-button task-hide';hide.textContent='隐藏此消息';hide.setAttribute('aria-label','隐藏：'+t.title);hide.onclick=function(){setTaskDisplay({type:'task',key:TaskDisplay.key(t),hidden:true});};card.append(hide);list.appendChild(card);});
     var empty=TaskDisplay.emptyState(d,pending.length>0,state.mode==='demo');
     $('tasks-empty').hidden=shown.length>0;$('tasks-list').hidden=!shown.length;$('tasks-empty').querySelector('h3').textContent=empty.title;$('tasks-empty').querySelector('p').textContent=empty.copy;$('tasks-login-entry').hidden=!!d.tasksLoggedIn||state.mode==='demo';
     text('tasks-last-sync',d.tasksLastSync?'上次同步 '+stamp(d.tasksLastSync):'尚未同步');text('tasks-heading',pending.length?pending.length+' 项待办':'今天没有紧急待办');text('tasks-subheading',pending.length?'按截止时间排序，完成状态会在下次同步后更新。':'打开助手后会更新作业、考试和通知。');
-    var logged=!!state.tasksLoggedIn;$('tasks-logout').hidden=!logged;d.tasksReminderEnabled=state.tasksReminderEnabled;d.tasksReminderStart=state.tasksReminderStart;d.tasksReminderEnd=state.tasksReminderEnd;text('tasks-login-state',logged?'已连接':'未连接');text('tasks-account-copy',logged?'学习通可以长期保持登录；每次打开助手更新待办。':'学习通登录后可长期保持登录，每次打开助手更新作业、考试和未读通知。');text('tasks-login-button',logged?'重新登录学习通':'登录学习通');if(!document.activeElement.closest('.task-settings')){$('tasks-reminder-enabled').checked=d.tasksReminderEnabled!==false;$('tasks-reminder-start').value=d.tasksReminderStart||'24, 6, 1';$('tasks-reminder-end').value=d.tasksReminderEnd||'24, 1';}
-    renderTaskManagement(d);renderWidgetPreviews(d,pending);
+    var logged=!!state.tasksLoggedIn;$('tasks-logout').hidden=!(state.tasksConnected||logged);d.tasksReminderEnabled=state.tasksReminderEnabled;d.tasksReminderStart=state.tasksReminderStart;d.tasksReminderEnd=state.tasksReminderEnd;text('tasks-login-state',logged?'已连接':state.tasksConnected?'需重新登录':'未连接');text('tasks-account-copy',logged?'学习通可以长期保持登录；每次打开助手更新待办。':'学习通登录后可长期保持登录，每次打开助手更新作业、考试和未读通知。');text('tasks-login-button',logged||state.tasksConnected?'重新登录学习通':'登录学习通');if(!document.activeElement.closest('.task-settings')){$('tasks-reminder-enabled').checked=d.tasksReminderEnabled!==false;$('tasks-reminder-start').value=d.tasksReminderStart||'24, 6, 1';$('tasks-reminder-end').value=d.tasksReminderEnd||'24, 1';}
+    renderHomeworkSettings();renderTaskManagement(d);renderWidgetPreviews(d,pending);
   }
   function setTaskDisplay(change){
     if(native&&state.mode!=='demo'){action('tasksVisibility',JSON.stringify(change));return;}
@@ -110,14 +133,19 @@
     $('tasks-restore-hidden').hidden=!suppressed.some(function(t){return t.hiddenReason==='手动隐藏'});
   }
   function supressedLabel(n){return '已收起 '+n+' 条';}
-  function renderWidgetPreviews(d,pending){
-    var now=new Date(),courses=Schedule.today(d.timetable||[],d.termStart,now),week=Schedule.currentWeek(d.termStart,now);
-    text('widget-preview-day',days[now.getDay()||7]);text('widget-preview-week',week>0?'第 '+week+' 周':'学期课表');
+  function renderCourseWidget(d,view){
+    var courses=view.courses;
+    text('widget-preview-day',courseHeading(view));
+    text('widget-preview-week',view.week>0?'第 '+view.week+' 周':'学期课表');
+    $('widget-course-note').hidden=!view.incomplete;
     var box=$('widget-course-preview');box.replaceChildren();
     courses.slice(0,3).forEach(function(c,index){var row=courseRow(c,d);row.classList.add('widget-course-row');var accents=['#19a8dc','#d9af16','#ec59b8','#b969df'];var original=/^#[0-9a-f]{6}$/i.test(c.color||'')?c.color:accents[index%4];row.style.setProperty('--course-accent',original);row.style.setProperty('--course-tint',Schedule.colorStyle(original).background);box.appendChild(row);});
-    if(!courses.length){var empty=document.createElement('p');empty.className='widget-empty';empty.textContent=(d.timetable||[]).length?'今天没有已安排的课程':'导入课表后显示今日课程';box.appendChild(empty);}
-    box=$('widget-tasks-preview');box.replaceChildren();text('widget-task-count',pending.length+' 项待办');
-    pending.slice().sort(function(a,b){return (a.deadline||'9999').localeCompare(b.deadline||'9999')}).slice(0,3).forEach(function(t){var row=document.createElement('div');row.className='widget-task-row '+t.kind;var icon=document.createElement('span');icon.className='widget-task-kind';icon.textContent=taskKindLabel(t.kind);var copy=document.createElement('div'),title=document.createElement('strong'),meta=document.createElement('small');title.textContent=t.title;meta.textContent=(t.course||'学习通')+' · '+(t.status||'待处理');copy.append(title,meta);var time=document.createElement('b');time.textContent=t.kind==='notice'?'未读':taskTimeLabel(t.deadline);row.append(icon,copy,time);box.appendChild(row);});
+    if(!courses.length){var empty=document.createElement('p');empty.className='widget-empty';empty.textContent=courseEmpty(d,view,'导入课表后显示今日课程');box.appendChild(empty);}
+    if(courses.length>3){var more=document.createElement('p');more.className='widget-cache';more.textContent='另有 '+(courses.length-3)+' 门课程';box.appendChild(more);}
+  }
+  function renderWidgetPreviews(d,pending){
+    var now=new Date(),box=$('widget-tasks-preview');box.replaceChildren();text('widget-task-count',pending.length+' 项待办');
+    pending.slice().sort(function(a,b){return taskOrder(a,b,now)}).slice(0,3).forEach(function(t){var row=document.createElement('div');row.className='widget-task-row '+t.kind;var icon=document.createElement('span');icon.className='widget-task-kind';icon.textContent=taskKindLabel(t.kind);var copy=document.createElement('div'),title=document.createElement('strong'),meta=document.createElement('small');title.textContent=t.title;meta.textContent=(t.course||'学习通')+' · '+(t.status||'待处理');copy.append(title,meta);var time=document.createElement('b');time.textContent=t.kind==='notice'?'未读':taskTimeLabel(taskDeadline(t));row.append(icon,copy,time);box.appendChild(row);});
     if(!pending.length){var empty=document.createElement('p');empty.className='widget-empty';empty.textContent='暂无待办 · 打开助手后同步';box.appendChild(empty);}
     text('widget-task-cache',d.tasksLastSync?'更新于 '+stamp(d.tasksLastSync)+' · 本机缓存':'尚未同步学习通');
   }
@@ -151,11 +179,38 @@
       var details=document.createElement('details'),toggle=document.createElement('summary'),dl=document.createElement('dl');toggle.textContent='课程详情';[['code','课程编号'],['mark','成绩标识'],['hours','总学时'],['retakeTerm','补重学期'],['assessment','考核方式'],['examType','考试性质'],['attribute','课程属性'],['category','课程性质']].forEach(function(p){if(!r[p[0]])return;var dt=document.createElement('dt'),dd=document.createElement('dd');dt.textContent=p[1];dd.textContent=r[p[0]];dl.append(dt,dd);});details.append(toggle,dl);card.appendChild(details);list.appendChild(card);});
   }
   function courseRow(c,d) { var row=document.createElement('div');row.className='course-row';var clock=document.createElement('div');clock.className='course-clock';clock.textContent=Schedule.time(c,d.timetableSlots,false);var end=document.createElement('span');end.textContent=Schedule.time(c,d.timetableSlots,true);clock.appendChild(end);var stripe=document.createElement('i');stripe.style.backgroundColor=Schedule.courseColor(c);var copy=document.createElement('div');copy.className='course-copy';var title=document.createElement('strong');title.textContent=c.name;var details=document.createElement('small');details.textContent='第'+c.sections+'节 · '+(c.room||'教室未提供')+' · '+(c.teacher||'教师未提供');copy.append(title,details);row.append(clock,stripe,copy);return row; }
-  function renderToday(d) {
-    var now=new Date(),week=Schedule.currentWeek(d.termStart,now),courses=Schedule.today(d.timetable,d.termStart,now),list=$('today-courses');list.replaceChildren();text('today-week',week>0?'第 '+week+' 周':'');text('today-date',(now.getMonth()+1)+'月'+now.getDate()+'日 '+days[now.getDay()||7]);
-    text('today-count',courses.length?courses.length+' 门':'');
-    if(!courses.length){var p=document.createElement('p');p.className='empty-message';p.textContent=!(d.timetable||[]).length?'导入课表，让今天的安排一目了然':!week?'设置学期日期后显示今日课程':week<0?'学期尚未开始':'今天没有已安排的课程';list.appendChild(p);}else courses.forEach(function(c){list.appendChild(courseRow(c,d));});
+  var courseDisplayTimer, courseClock;
+  function courseHeading(view){return (view.tomorrow?'明天课程预告':'今日课程')+' / '+days[view.date.getDay()||7];}
+  function courseEmpty(d,view,noTimetable){
+    return !(d.timetable||[]).length?noTimetable:!view.week?'设置学期日期后显示今日课程':view.week<0?'学期尚未开始':(view.tomorrow?'明天':'今天')+'没有已安排的课程';
   }
+  function renderCourseCards(d) {
+    clearTimeout(courseDisplayTimer);
+    var now=new Date(),view=Schedule.displayDay(d.timetable,d.termStart,d.timetableSlots,now);
+    courseClock={day:iso(now),offset:now.getTimezoneOffset(),next:view.nextChange,wall:now.getTime(),elapsed:performance.now()};
+    var date=view.date,week=view.week,courses=view.courses,list=$('today-courses');
+    list.replaceChildren();text('today-week',week>0?'第 '+week+' 周':'');
+    text('today-date',(date.getMonth()+1)+'月'+date.getDate()+'日 '+days[date.getDay()||7]);
+    text('today-course-title',view.tomorrow?courseHeading(view):'今日课程');
+    text('today-count',courses.length?courses.length+' 门':'');$('today-count').hidden=!courses.length;
+    text('today-course-link',view.tomorrow?'查看明天日程':'查看课表日程');
+    $('today-card').dataset.courseDate=iso(date);
+    $('today-course-note').hidden=!view.incomplete;
+    if(!courses.length){var p=document.createElement('p');p.className='empty-message';p.textContent=courseEmpty(d,view,'导入课表，让今天的安排一目了然');list.appendChild(p);}else courses.forEach(function(c){list.appendChild(courseRow(c,d));});
+    renderCourseWidget(d,view);
+    courseDisplayTimer=setTimeout(function(){renderCourseCards(data());},Math.max(1,view.nextChange-Date.now()));
+  }
+  window.openCourseDay=function(value){
+    var d=data(),date=Schedule.parseDate(value);
+    if(date){
+      agendaDay=date.getDay()||7;
+      var week=Schedule.currentWeek(d.termStart,date);
+      selectedWeek=Math.max(1,Math.min(30,week));
+      timetableView='agenda';
+      renderTimetable(d);
+    }
+    window.openPage('timetable');
+  };
   function renderTimetable(d) {
     var courses=d.timetable||[],week=Schedule.currentWeek(d.termStart,new Date());
     if(!selectedWeek)selectedWeek=week>0&&week<=30?week:1;
@@ -216,7 +271,7 @@
     var threshold=state.threshold==null?10:state.threshold,low=[];if(l.energy!=null&&+l.energy<threshold)low.push('照明');if(a.energy!=null&&+a.energy<threshold)low.push('空调');$('low-warning').hidden=!low.length;text('low-warning',(demo?'示例提示：':'')+low.join('、')+'低于 '+threshold+' 度，请留意余额。');
     var seven=chart('home-chart',d,7);text('seven-summary',seven.samples?'有记录的日期合计 '+seven.total.toFixed(2)+' 度 · '+seven.samples+' 天有样本':'还没有足够记录，成功查询后逐步生成用电趋势');
     var usageData=chart('fees-chart',d,range);text('usage-summary',usageData.samples?'样本合计 '+usageData.total.toFixed(2)+' 度 · '+usageData.samples+' 天有数据':'暂无可计算的相邻查询记录');text('lighting-estimate',estimate(l,seven.l));text('air-estimate',estimate(a,seven.a));
-    $('threshold').value=threshold;$('term-start').value=state.termStart||'';text('term-info',(d.term||'尚未导入课表')+(d.timetableImported?' · 导入于 '+stamp(d.timetableImported):''));renderToday(d);renderTimetable(d);renderHistory(d);renderGrades();renderTasks(d);
+    $('threshold').value=threshold;$('term-start').value=state.termStart||'';text('term-info',(d.term||'尚未导入课表')+(d.timetableImported?' · 导入于 '+stamp(d.timetableImported):''));renderCourseCards(d);renderTimetable(d);renderHistory(d);renderGrades();renderTasks(d);
   }
   function editorError(message) { text('editor-error',message);$('editor-error').hidden=!message; }
   function editorBusy(busy) { editor.busy=busy;['course-save','course-delete','editor-close'].forEach(function(id){$(id).disabled=busy}); }
@@ -254,12 +309,23 @@
   $('course-delete').onclick=function(){modal('删除课程？',$('course-scope').value==='week'?'只删除第 '+editor.week+' 周这门课程的这次安排，其他周保留。':'删除这条安排的全部周次。','删除',function(){saveCourse(true)})};
   window.receiveState=function(value){var changed=state&&state.term!==value.term;state=value;if(changed)selectedWeek=0;render();};
   document.querySelectorAll('[data-page],[data-go]').forEach(function(b){b.onclick=function(){window.openPage(b.dataset.page||b.dataset.go)}});
+  $('today-card').onclick=function(){window.openCourseDay(this.dataset.courseDate);};
   document.querySelectorAll('[data-action]').forEach(function(b){b.onclick=function(){action(b.dataset.action)}});
   document.querySelectorAll('[data-task-filter]').forEach(function(b){b.onclick=function(){document.querySelectorAll('[data-task-filter]').forEach(function(n){n.classList.toggle('selected',n===b);n.setAttribute('aria-selected',String(n===b))});renderTasks(data());};});
   ['timetable-import','empty-import','settings-import'].forEach(function(id){$(id).onclick=function(){if((data().timetable||[]).length)modal('重新导入课表？','导入成功后会替换本机课表，包括手动调整的课程和颜色。','继续导入',function(){action('timetable')});else action('timetable')}});
   ['widget-button','settings-widget'].forEach(function(id){$(id).onclick=function(){window.openPage('widgets')}});
   ['demo-button','settings-demo'].forEach(function(id){$(id).onclick=function(){action('demo');window.openPage('home')}});
   $('exit-demo').onclick=function(){action('live')};
+  $('home-qzxy-scan').onclick=function(){
+    if(native)action('qzxyHomeScan');
+    else modal('趣智校园扫一扫','在安卓应用里，点首页顶部的扫码图标即可打开相机，也能从相册选择设备二维码。');
+  };
+  function rechargeQzxy(){
+    if(native)action('qzxyRecharge');
+    else modal('趣智校园充值','安卓应用会复制学校充值链接并打开微信。若只打开微信首页，请在「文件传输助手」粘贴发送，再点开链接。');
+  }
+  $('qzxy-recharge').onclick=rechargeQzxy;
+  $('water-qzxy-recharge').onclick=rechargeQzxy;
   $('library-button').onclick=function(){
     if(!native){modal('图书馆预约 · 微信','预约页面需要微信授权。安卓应用可复制预约链接并打开微信；在微信「文件传输助手」粘贴发送，点击链接后预约。');return;}
     modal('图书馆预约 · 微信','预约页面需要在微信内打开。点击后会复制预约链接并打开微信，请在「文件传输助手」粘贴发送，再点击链接进入预约。','复制链接并打开微信',function(){action('libraryWechat')});
@@ -274,6 +340,23 @@
   $('term-form').onsubmit=function(e){e.preventDefault();var value=$('term-start').value,date=Schedule.parseDate(value);if(!date||date.getDay()!==1){toast('请选择第一周的周一日期');return;}action('termStart',value);};
   $('threshold-form').onsubmit=function(e){e.preventDefault();var value=$('threshold').value,n=+value;if(value===''||!Number.isFinite(n)||n<0||n>1000){toast('请输入 0–1000 之间的数值');return;}action('threshold',n);};
   $('tasks-reminder-save').onclick=function(){try{var hw=TaskReminders.hours($('tasks-reminder-start').value).join(', '),exam=TaskReminders.hours($('tasks-reminder-end').value).join(', '),enabled=$('tasks-reminder-enabled').checked;if(native){action('tasksReminder',JSON.stringify({enabled:enabled,homework:hw,exam:exam}));return;}state.tasksReminderEnabled=enabled;state.tasksReminderStart=hw;state.tasksReminderEnd=exam;persist();render();toast('应用内提醒设置已保存');}catch(e){toast('请输入 0–720 小时内的正数，逗号分隔，最多 8 个时间');}};
+  $('homework-settings').addEventListener('input',function(){homeworkDirty=true;homeworkOptions();});
+  $('homework-save').onclick=function(){
+    var enabled=$('homework-enabled').checked, mode=$('homework-mode').value, quiet=$('homework-quiet').checked;
+    var times=$('homework-times').value.replace(/，/g,',').split(',').map(function(s){return s.trim()});
+    var clock=/^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/,start=$('homework-start').value,end=$('homework-end').value;
+    times=Array.from(new Set(times)).sort();
+    if(times.length>8||times.some(function(t){return !clock.test(t)})){toast('每天最多填 8 个时间，格式如 08:00，用逗号分隔');return;}
+    if(!clock.test(start)||!clock.test(end)||quiet&&start===end){toast('请选择不同的免打扰开始和结束时间');return;}
+    var settings={enabled:enabled,mode:mode,times:times.join(', '),quiet:quiet,start:start,end:end};
+    homeworkDirty=false;
+    if(native){action('homeworkReminder',JSON.stringify(settings));return;}
+    state.homeworkReminder=settings;persist();render();toast('作业通知设置已保存');
+  };
+  $('tasks-background').onchange=function(){
+    if(native){action('tasksBackground',this.checked);return;}
+    state.tasksBackground=this.checked;persist();render();
+  };
   $('tasks-logout').onclick=function(){modal('退出学习通？','将清除学习通会话和本机待办，不影响教务及费用登录。','退出登录',function(){action('tasksLogout')});};
   $('tasks-clear').onclick=function(){modal('清除学习通待办？','清除本机待办缓存，学习通会话保留；下次打开或手动刷新会重新同步。','清除缓存',function(){action('tasksClear')});};
   $('tasks-hide-old-notices').onchange=function(){setTaskDisplay({type:'oldNotices',hidden:this.checked});};
@@ -282,6 +365,13 @@
   $('modal-confirm').onclick=function(){var callback=confirmAction;closeModal();if(callback)callback();};$('modal-cancel').onclick=closeModal;
   document.addEventListener('keydown',function(e){if($('modal').hidden){if($('course-editor').hidden)return;if(e.key==='Escape'){e.preventDefault();closeEditor();}if(e.key==='Tab'){var controls=Array.from($('course-editor').querySelectorAll('button,input,select')).filter(function(n){return !n.disabled&&n.getClientRects().length}),first=controls[0],last=controls[controls.length-1];if(e.shiftKey&&(document.activeElement===first||!controls.includes(document.activeElement))){e.preventDefault();last.focus();}else if(!e.shiftKey&&(document.activeElement===last||!controls.includes(document.activeElement))){e.preventDefault();first.focus();}}return;}if(e.key==='Escape')closeModal();if(e.key==='Tab'){var a=$('modal-cancel'),b=$('modal-confirm');if(a.hidden){e.preventDefault();b.focus();}else if(e.shiftKey&&document.activeElement===a){e.preventDefault();b.focus();}else if(!e.shiftKey&&document.activeElement===b){e.preventDefault();a.focus();}}});
   state=initial();render();window.openPage('home');
-  setInterval(function(){if(!document.hidden)renderTasks(data())},30000);
-  document.addEventListener('visibilitychange',function(){if(!document.hidden)renderTasks(data())});
+  setInterval(function(){
+    if(document.hidden)return;
+    var d=data(),now=new Date();
+    if(now.getTime()>=courseClock.next||iso(now)!==courseClock.day||now.getTimezoneOffset()!==courseClock.offset
+        ||Math.abs((now.getTime()-courseClock.wall)-(performance.now()-courseClock.elapsed))>2000)renderCourseCards(d);
+    renderTasks(d);
+  },30000);
+  document.addEventListener('visibilitychange',function(){if(!document.hidden){renderCourseCards(data());renderTasks(data());}});
+  window.addEventListener('focus',function(){renderCourseCards(data());});
 })();

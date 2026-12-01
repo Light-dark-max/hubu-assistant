@@ -26,4 +26,11 @@ let silent=evaluate([notice],baseline.record,settings,time(23));assert.equal(sil
 let morning=evaluate([notice],silent.record,settings,time(31));assert.equal(morning.alerts.length,1);
 assert.equal(evaluate([notice],morning.record,settings,time(32)).alerts.length,0);
 assert.deepEqual(hours('24，6,1,1'),[24,6,1]);for(const v of ['', '0','NaN','-1','721','1,'])assert.throws(()=>hours(v));
-console.log('In-app reminders: baseline, thresholds, dedup, completion, expiry, deadline changes, quiet hours, urgent override and custom times passed');
+{
+  const now=Date.parse('2026-11-27T12:00:00'), settings={enabled:true,systemHomework:true,homework:'24, 6, 1',exam:'24, 1'};
+  const baseline=evaluate([],null,settings,now).record;
+  const due=new Date(now+3600000).toISOString();
+  const incoming=[{kind:'homework',id:'h',deadline:due},{kind:'exam',id:'e',deadline:due},{kind:'notice',id:'n'}];
+  require('node:assert/strict').deepEqual(evaluate(incoming,baseline,settings,now).alerts.map(t=>t.id),['e','n']);
+}
+console.log('In-app reminders: baseline, thresholds, dedup, completion, expiry, deadline changes, quiet hours, urgent override, custom times and system handoff passed');
